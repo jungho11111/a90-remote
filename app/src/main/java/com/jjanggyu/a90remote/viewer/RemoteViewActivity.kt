@@ -88,8 +88,6 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
     private var finished = false
 
     private var streamLandscape = false
-    private var pendingLandscape = false
-    private var pendingSince = 0L
 
     private val framesInWindow = AtomicInteger(0)
     private var fps = 0
@@ -97,6 +95,8 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
     private val fpsTicker = object : Runnable {
         override fun run() {
             fps = framesInWindow.getAndSet(0)
+            // 회전 요청이 어떤 이유로 안 먹었어도 1초마다 한 번 다시 맞춘다.
+            config?.let { applyOrientation(it.width > it.height) }
             updateStatus()
             if (!finished) ui.postDelayed(this, 1000L)
         }
@@ -377,22 +377,16 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         }
     }
 
-    /** 80ms 정도 같은 방향이 유지되면 화면을 그 방향으로 돌린다(떨림 방지). */
+    /**
+     * 스트림 방향이 바뀌면 보는 화면도 그 방향으로 돌린다.
+     *
+     * 예전에는 프레임마다 호출되는 것을 전제로 80ms 디바운스를 걸었지만, 이제 방향은
+     * 설정 패킷(0x01)에서만 오고 그 자체가 안정된 값이라 바로 돌려도 떨리지 않는다.
+     * (공기계 쪽 감시 주기가 250ms라 방향이 연달아 뒤집히지도 않는다)
+     */
     private fun applyOrientation(landscape: Boolean) {
-        if (landscape == streamLandscape) {
-            pendingLandscape = landscape
-            pendingSince = 0L
-            return
-        }
-        val now = System.currentTimeMillis()
-        if (pendingLandscape != landscape || pendingSince == 0L) {
-            pendingLandscape = landscape
-            pendingSince = now
-            return
-        }
-        if (now - pendingSince < 80L) return
+        if (landscape == streamLandscape) return
         streamLandscape = landscape
-        pendingSince = 0L
         try {
             requestedOrientation = if (landscape) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
