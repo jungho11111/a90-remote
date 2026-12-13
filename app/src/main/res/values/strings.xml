@@ -8,7 +8,7 @@
 
     <!-- 공기계(송출) 화면 -->
     <string name="host_title">공기계 (송출)</string>
-    <string name="host_subtitle">이 폰 화면을 다른 폰으로 보내는 모드</string>
+    <string name="host_subtitle">이 폰 화면을 H.264 60fps로 다른 폰에 보내는 모드</string>
     <string name="host_ip_section">접속 주소</string>
     <string name="host_ip_tailscale">Tailscale IP: 확인 중…</string>
     <string name="host_ip_wifi">Wi-Fi IP: 확인 중…</string>
@@ -24,7 +24,7 @@
     <string name="host_pin_section">3) PIN 잠금 (선택)</string>
     <string name="host_pin_switch">PIN 사용</string>
     <string name="host_pin_hint">4자리</string>
-    <string name="host_note">※ 화면을 끄거나 게임을 백그라운드로 보내면 송출이 흐려지거나 멈춰요. 게임 화면을 띄운 채로 두세요.\n※ 720p는 긴 변 1280px, 540p는 960px로 보내요. 가로 게임은 자동으로 가로 방향으로 다시 잡아서 선명하게 보내요.</string>
+    <string name="host_note">※ 화면을 끄거나 게임을 백그라운드로 보내면 송출이 멈춰요. 게임 화면을 띄운 채로 두세요.\n※ H.264 60fps로 보내요(720p 약 2.2Mbps, 540p 약 1.2Mbps). 가로 게임은 자동으로 가로 방향으로 다시 잡아요.\n※ 보는 폰이 붙으면 화면이 꺼져 있어도 3초만 자동으로 켜요.\n※ 20대를 한눈에 볼 때는 썸네일 전용 접속이라 송출·디코더 부담이 없어요.</string>
     <string name="host_state_idle">대기 중 (아직 송출 안 함)</string>
 
     <!-- 내 폰(보기) 화면 -->
@@ -32,7 +32,14 @@
     <string name="viewer_subtitle">저장한 기기를 눌러 접속</string>
     <string name="viewer_empty">아직 등록한 기기가 없어요.\n아래 “기기 추가”로 공기계 IP를 넣어 주세요.</string>
     <string name="viewer_btn_add">기기 추가</string>
-    <string name="viewer_hint">기기를 누르면 접속, 오른쪽 ⋮ 를 누르면 수정/삭제</string>
+    <string name="viewer_hint">기기를 누르면 접속, 오른쪽 ⋮ 를 누르면 수정/삭제 · 초록 점은 온라인</string>
+    <string name="viewer_btn_grid">바둑판 보기</string>
+    <string name="viewer_btn_list">목록 보기</string>
+    <string name="viewer_btn_bulk">일괄 등록·복사</string>
+    <string name="viewer_grid_thumb">화면 미리보기</string>
+    <string name="viewer_grid_no_thumb">· · ·</string>
+    <string name="viewer_grid_offline">오프라인</string>
+    <string name="viewer_delete_message">이 기기를 목록에서 지울까요?</string>
 
     <!-- 기기 추가/수정 -->
     <string name="device_name">이름</string>
@@ -49,11 +56,23 @@
     <string name="toast_invalid_port">포트는 1~65535 사이여야 해요</string>
     <string name="toast_capture_denied">화면 공유 권한이 취소됐어요</string>
 
+    <!-- 일괄 등록 / 복사 -->
+    <string name="bulk_title">일괄 등록 / 복사</string>
+    <string name="bulk_hint">한 줄에 한 대씩 적고 “등록”을 누르면 끝이에요.\n이름 IP:포트 PIN(선택) — 이름·포트는 생략해도 되고, 포트 기본값은 8765예요.</string>
+    <string name="bulk_placeholder">1번 100.64.0.1\n2번 100.64.0.2\n100.64.0.3</string>
+    <string name="bulk_register">등록</string>
+    <string name="bulk_copy">목록 복사</string>
+    <string name="bulk_added">%1$d대 추가했어요</string>
+    <string name="bulk_none_added">새로 추가할 기기가 없어요(이미 등록됐거나 주소를 못 찾음)</string>
+    <string name="bulk_copied">목록을 복사했어요</string>
+
     <!-- 원격 화면 -->
     <string name="remote_connecting">연결 중…</string>
     <string name="remote_connected">연결됨</string>
     <string name="remote_disconnected">연결 끊김</string>
     <string name="remote_pin_wrong">PIN이 맞지 않아요</string>
+    <string name="remote_btn_prev">◀</string>
+    <string name="remote_btn_next">▶</string>
     <string name="remote_btn_back">뒤로</string>
     <string name="remote_btn_home">홈</string>
     <string name="remote_btn_recents">최근</string>
@@ -61,4 +80,12 @@
     <string name="remote_btn_quality_540">540p</string>
     <string name="remote_btn_disconnect">✕</string>
     <string name="remote_accessibility_off">공기계에서 접근성(A90 Remote Control)이 꺼져 있어요</string>
+    <string name="remote_no_devices">저장된 기기가 없어요</string>
+    <string name="remote_sync_off">동기화 OFF</string>
+    <string name="remote_sync_count">동기화 %1$d대</string>
+    <string name="remote_sync_title">동기화할 기기 선택</string>
+    <string name="remote_sync_start">동기화 시작</string>
+    <string name="remote_sync_all">전체 선택</string>
+    <string name="remote_sync_pick_one">기기를 하나 이상 골라 주세요</string>
+    <string name="remote_sync_need_devices">동기화할 다른 기기가 없어요</string>
 </resources>

@@ -9,6 +9,21 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.jjanggyu.a90remote.R
 
+/** 온라인 상태 점 색칠 */
+object StatusDot {
+    fun draw(view: View, online: Boolean?) {
+        val drawable = when (online) {
+            true -> R.drawable.bg_dot_online
+            false -> R.drawable.bg_dot_offline
+            null -> R.drawable.bg_dot_unknown
+        }
+        try {
+            view.setBackgroundResource(drawable)
+        } catch (_: Throwable) {
+        }
+    }
+}
+
 class DeviceAdapter(
     private val items: MutableList<Device>,
     private val onClick: (Device) -> Unit,
@@ -19,6 +34,7 @@ class DeviceAdapter(
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val name: TextView = view.findViewById(R.id.txtDeviceName)
         val address: TextView = view.findViewById(R.id.txtDeviceAddr)
+        val dot: View = view.findViewById(R.id.dotStatus)
         val menu: ImageButton = view.findViewById(R.id.btnDeviceMenu)
     }
 
@@ -38,6 +54,7 @@ class DeviceAdapter(
         } else {
             "${device.addressLabel} · PIN"
         }
+        StatusDot.draw(holder.dot, device.online)
         holder.itemView.setOnClickListener { onClick(device) }
         holder.itemView.setOnLongClickListener {
             showMenu(holder, device)

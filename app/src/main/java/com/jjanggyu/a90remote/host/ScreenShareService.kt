@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -39,6 +40,10 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         const val EXTRA_RESULT_DATA = "extra_result_data"
         private const val CHANNEL_ID = "a90_remote_sharing"
         private const val NOTIFICATION_ID = 4101
+
+        /** 썸네일 크기/화질(바둑판 보기) */
+        private const val THUMB_LONG_SIDE = 480
+        private const val THUMB_QUALITY = 50
 
         fun start(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenShareService::class.java).apply {
@@ -79,11 +84,25 @@ class ScreenShareService : Service(), RemoteServer.Listener {
     @Volatile
     private var destroying = false
 
+    /** 화면이 꺼져 있으면 접속 순간 잠깐 켜서 화면이 실제로 흐르게 한다. */
+    private var wakeLock: PowerManager.WakeLock? = null
+
     private val fpsTicker = object : Runnable {
         override fun run() {
             capture?.let { HostState.fps = it.fps }
             HostState.publish()
             if (!destroying) mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val releaseWakeLock = object : Runnable {
+        override fun run() {
+            try {
+                val lock = wakeLock
+                wakeLock = null
+                if (lock != null && lock.isHeld) lock.release()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -164,8 +183,13 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         val newCapture = ScreenCapture(
             context = this,
             projection = mediaProjection,
-            onFrame = { jpeg -> server?.sendFrame(jpeg) },
+            onConfig = { config -> server?.sendConfig(config) },
+            onFrame = { frame -> server?.sendVideo(frame) },
             onSizeChanged = { width, height ->
+                if (HostState.captureWidth != width || HostState.captureHeight != height) {
+                    // 이전 설정 패킷은 더 이상 맞지 않는다. 새 설정은 곧 onConfig로 온다.
+                    server?.clearConfig()
+                }
                 HostState.captureWidth = width
                 HostState.captureHeight = height
                 HostState.publish()
@@ -199,11 +223,27 @@ class ScreenShareService : Service(), RemoteServer.Listener {
     }
 
     // RemoteServer.Listener
-    override fun onClientCountChanged(count: Int) {
+    override fun onViewerCountChanged(count: Int) {
         HostState.clients = count
         capture?.paused = count == 0
+        if (count > 0) wakeScreenBriefly() else releaseScreenWake()
         HostState.publish()
         updateNotification()
+    }
+
+    override fun onViewerStarted() {
+        // 설정 패킷을 한 번 더 확실히 보내고, 인코더에 키프레임을 요청해 첫 화면부터 풀리게 한다.
+        capture?.latestConfig?.let { server?.sendConfig(it) }
+        capture?.requestSyncFrame()
+    }
+
+    override fun onSnapshotRequest(respond: (ByteArray?) -> Unit) {
+        val service = RemoteAccessibilityService.instance
+        if (service == null) {
+            respond(null)
+            return
+        }
+        service.captureThumbnail(THUMB_LONG_SIDE, THUMB_QUALITY) { jpeg -> respond(jpeg) }
     }
 
     override fun onTap(x: Double, y: Double) {
@@ -271,9 +311,44 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         HostState.publish()
     }
 
+    /**
+     * 접속한 순간 화면이 꺼져 있으면 3초만 강제로 켠다.
+     * (화면이 꺼진 채로는 캡처가 검게 나와서 "연결됐는데 화면이 안 보인다"가 되기 때문)
+     */
+    private fun wakeScreenBriefly() {
+        try {
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (power.isInteractive) return
+            releaseScreenWake()
+            @Suppress("DEPRECATION")
+            val lock = power.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "A90Remote:wake"
+            )
+            lock.setReferenceCounted(false)
+            lock.acquire(3000L)
+            wakeLock = lock
+            mainHandler.removeCallbacks(releaseWakeLock)
+            mainHandler.postDelayed(releaseWakeLock, 3200L)
+        } catch (t: Throwable) {
+            Log.w(TAG, "wake lock failed", t)
+        }
+    }
+
+    private fun releaseScreenWake() {
+        mainHandler.removeCallbacks(releaseWakeLock)
+        try {
+            val lock = wakeLock
+            wakeLock = null
+            if (lock != null && lock.isHeld) lock.release()
+        } catch (_: Throwable) {
+        }
+    }
+
     override fun onDestroy() {
         destroying = true
         mainHandler.removeCallbacks(fpsTicker)
+        releaseScreenWake()
 
         teardownSession()
 
@@ -346,7 +421,7 @@ class ScreenShareService : Service(), RemoteServer.Listener {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_share)
-            .setContentTitle("화면 공유 중")
+            .setContentTitle("화면 공유 중 (H.264)")
             .setContentText("연결 ${HostState.clients}대 · 포트 ${HostPrefs.port(this)}")
             .setOngoing(true)
             .setSilent(true)

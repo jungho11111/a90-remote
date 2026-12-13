@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private fun showHost() {
         hostView.visibility = View.VISIBLE
         viewerView.visibility = View.GONE
+        viewerScreen.onHidden()
         hostScreen.refresh()
     }
 
@@ -106,6 +107,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         hostScreen.detach()
+        viewerScreen.onHidden()
         super.onStop()
     }
 
@@ -113,5 +115,6 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         hostScreen.refresh()
         HostState.publish()
+        if (viewerView.visibility == View.VISIBLE) viewerScreen.onVisible()
     }
 }

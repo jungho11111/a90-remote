@@ -12,6 +12,13 @@ data class Device(
     var port: Int,
     var pin: String
 ) {
+    /**
+     * 접속 확인 결과(저장하지 않는 임시 값).
+     * null = 아직 확인 전, true = 온라인, false = 오프라인
+     */
+    @Volatile
+    var online: Boolean? = null
+
     val addressLabel: String
         get() = "$host:$port"
 }

@@ -1,25 +1,25 @@
 package com.jjanggyu.a90remote.viewer
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
+import android.view.SurfaceView
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
- * 들어온 JPEG 프레임을 화면 비율 유지(fit)로 그리고,
- * 터치를 영상 안 좌표(0..1)로 바꿔 넘긴다. 여백(레터박스)을 눌러도 좌표가 어긋나지 않는다.
+ * H.264 디코더가 직접 그리는 SurfaceView.
+ *
+ * 비트맵을 만들지 않고 GPU 표면에 바로 출력한다(60fps에서도 메모리 할당 없음).
+ * 영상 비율에 딱 맞게 자기 크기를 잡아서 레터박스 없이 꽉 차고,
+ * 터치 좌표는 영상 안 기준(0..1)으로 그대로 바꿔 넘긴다.
  */
-class FrameView @JvmOverloads constructor(
+class VideoSurfaceView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
+) : SurfaceView(context, attrs, defStyleAttr) {
 
     interface GestureListener {
         fun onTap(nx: Float, ny: Float)
@@ -31,10 +31,8 @@ class FrameView @JvmOverloads constructor(
 
     var gestureListener: GestureListener? = null
 
-    private var bitmap: Bitmap? = null
-    private val source = Rect()
-    private val target = RectF()
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    /** 영상 가로/세로 비율. 0이면 아직 영상이 없다는 뜻. */
+    private var videoAspect = 0f
 
     private var downX = 0f
     private var downY = 0f
@@ -44,57 +42,40 @@ class FrameView @JvmOverloads constructor(
     private var maxDistance = 0f
     private val touchSlop = resources.displayMetrics.density * 8f
 
-    fun setFrame(frame: Bitmap) {
-        val previous = bitmap
-        bitmap = frame
-        computeTarget()
-        invalidate()
-        if (previous != null && previous !== frame && !previous.isRecycled) {
-            previous.recycle()
-        }
+    fun setVideoSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val aspect = width.toFloat() / height
+        if (abs(aspect - videoAspect) < 0.0005f) return
+        videoAspect = aspect
+        requestLayout()
     }
 
-    fun clearFrame() {
-        val previous = bitmap
-        bitmap = null
-        invalidate()
-        if (previous != null && !previous.isRecycled) previous.recycle()
+    fun clearVideo() {
+        if (videoAspect == 0f) return
+        videoAspect = 0f
+        requestLayout()
     }
 
-    /** 영상이 그려지는 실제 사각형(비율 유지) */
-    fun videoRect(): RectF = RectF(target)
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        computeTarget()
-    }
-
-    private fun computeTarget() {
-        val frame = bitmap
-        if (frame == null || frame.width <= 0 || frame.height <= 0 || width <= 0 || height <= 0) {
-            target.setEmpty()
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val parentWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val parentHeight = MeasureSpec.getSize(heightMeasureSpec)
+        if (videoAspect <= 0f || parentWidth <= 0 || parentHeight <= 0) {
+            setMeasuredDimension(parentWidth, parentHeight)
             return
         }
-        val scale = minOf(width.toFloat() / frame.width, height.toFloat() / frame.height)
-        val drawWidth = frame.width * scale
-        val drawHeight = frame.height * scale
-        val left = (width - drawWidth) / 2f
-        val top = (height - drawHeight) / 2f
-        target.set(left, top, left + drawWidth, top + drawHeight)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val frame = bitmap
-        if (frame == null || frame.isRecycled || target.isEmpty) return
-        source.set(0, 0, frame.width, frame.height)
-        canvas.drawBitmap(frame, source, target, paint)
+        val parentAspect = parentWidth.toFloat() / parentHeight
+        if (videoAspect > parentAspect) {
+            setMeasuredDimension(parentWidth, (parentWidth / videoAspect).roundToInt())
+        } else {
+            setMeasuredDimension((parentHeight * videoAspect).roundToInt(), parentHeight)
+        }
     }
 
     private fun toNormalized(x: Float, y: Float): Pair<Float, Float>? {
-        if (target.isEmpty) return null
-        val nx = (x - target.left) / target.width()
-        val ny = (y - target.top) / target.height()
+        if (width <= 0 || height <= 0) return null
+        // 이 뷰 자체가 영상 영역과 1:1이라 여백 계산이 필요 없다.
+        val nx = x / width
+        val ny = y / height
         if (nx < -0.02f || nx > 1.02f || ny < -0.02f || ny > 1.02f) return null
         return nx.coerceIn(0f, 1f) to ny.coerceIn(0f, 1f)
     }
@@ -121,7 +102,7 @@ class FrameView @JvmOverloads constructor(
                     (event.y - downY).toDouble()
                 ).toFloat()
                 if (distance > maxDistance) maxDistance = distance
-                if (touchActive && event.eventTime - lastMoveTime >= 35L) {
+                if (touchActive && event.eventTime - lastMoveTime >= MOVE_INTERVAL_MS) {
                     val pos = toNormalized(event.x, event.y)
                     if (pos != null) {
                         lastMoveTime = event.eventTime
@@ -135,6 +116,12 @@ class FrameView @JvmOverloads constructor(
                 val pos = toNormalized(event.x, event.y) ?: toNormalized(downX, downY)
                 if (touchActive && pos != null) {
                     gestureListener?.onTouchUp(pos.first, pos.second)
+                }
+                // 아주 짧게 톡 누른 것은 탭으로도 보낸다(살짝 흔들려도 클릭이 먹히게).
+                if (touchActive && maxDistance < touchSlop &&
+                    event.eventTime - downTime < 200L && pos != null
+                ) {
+                    gestureListener?.onTap(pos.first, pos.second)
                 }
                 touchActive = false
                 performClick()
@@ -156,5 +143,10 @@ class FrameView @JvmOverloads constructor(
     override fun performClick(): Boolean {
         super.performClick()
         return true
+    }
+
+    companion object {
+        /** 20ms마다 이동을 보내 60fps 화면과 리듬을 맞춘다. */
+        private const val MOVE_INTERVAL_MS = 20L
     }
 }

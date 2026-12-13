@@ -2,18 +2,26 @@ package com.jjanggyu.a90remote.host
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.annotation.TargetApi
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.DisplayMetrics
+import android.util.Log
+import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * 다른 폰에서 온 정규화 좌표(0..1)를 실제 화면 좌표로 바꿔 제스처를 주입한다.
@@ -44,6 +52,9 @@ class RemoteAccessibilityService : AccessibilityService() {
             }
             return false
         }
+
+        private const val TAG = "A90A11y"
+        private const val THUMBNAIL_INTERVAL_MS = 400L
 
         fun openSettings(context: Context) {
             try {
@@ -81,6 +92,10 @@ class RemoteAccessibilityService : AccessibilityService() {
     private var activeStroke: GestureDescription.StrokeDescription? = null
     private var lastStrokeX = 0f
     private var lastStrokeY = 0f
+
+    /** 썸네일은 안드로이드가 1초에 3장 정도로 제한한다(takeScreenshot). 그 안쪽으로 맞춘다. */
+    private var lastThumbnailAt = 0L
+    private var pendingThumbnail: (() -> Unit)? = null
 
     override fun onInterrupt() {
     }
@@ -127,7 +142,8 @@ class RemoteAccessibilityService : AccessibilityService() {
                 lineTo(x, y)
             }
             try {
-                val next = prev.continueStroke(path, 0L, 35L, true)
+                // 20ms 간격의 touch_move가 겹치지 않도록 스트로크 길이를 짧게 잡는다.
+                val next = prev.continueStroke(path, 0L, 18L, true)
                 activeStroke = next
                 lastStrokeX = x
                 lastStrokeY = y
@@ -190,6 +206,122 @@ class RemoteAccessibilityService : AccessibilityService() {
                 .addStroke(stroke)
                 .build()
         )
+    }
+
+    /**
+     * 바둑판 보기용 썸네일 한 장.
+     *
+     * MediaProjection/VirtualDisplay는 건드리지 않고 AccessibilityService.takeScreenshot
+     * (Android 11 / API 30+, A90 해당)으로 잡아 긴 변 [maxLongSide]px JPEG으로 줄인다.
+     * → H.264 송출 중이어도 화면이 끊기지 않고, 480px JPEG 한 장은 약 10KB다.
+     */
+    fun captureThumbnail(
+        maxLongSide: Int = 480,
+        quality: Int = 50,
+        callback: (ByteArray?) -> Unit
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            callback(null)
+            return
+        }
+        // takeScreenshot 은 메인 스레드에서 부르는 게 가장 안전하다.
+        mainHandler.post {
+            val wait = THUMBNAIL_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastThumbnailAt)
+            if (wait > 0L) {
+                // 너무 잦으면 OS가 거부하므로 잠깐 미뤘다가 한 장만 처리한다.
+                if (pendingThumbnail != null) {
+                    callback(null)
+                    return@post
+                }
+                val task = {
+                    pendingThumbnail = null
+                    takeThumbnailNow(maxLongSide, quality, callback)
+                }
+                pendingThumbnail = task
+                mainHandler.postDelayed(task, wait)
+                return@post
+            }
+            takeThumbnailNow(maxLongSide, quality, callback)
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun takeThumbnailNow(
+        maxLongSide: Int,
+        quality: Int,
+        callback: (ByteArray?) -> Unit
+    ) {
+        lastThumbnailAt = SystemClock.elapsedRealtime()
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        Thread {
+                            val jpeg = try {
+                                encodeScreenshot(screenshot, maxLongSide, quality)
+                            } catch (t: Throwable) {
+                                Log.w(TAG, "thumbnail encode failed", t)
+                                null
+                            }
+                            callback(jpeg)
+                        }.start()
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.i(TAG, "takeScreenshot failed: $errorCode")
+                        callback(null)
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "takeScreenshot error", t)
+            callback(null)
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun encodeScreenshot(
+        screenshot: ScreenshotResult,
+        maxLongSide: Int,
+        quality: Int
+    ): ByteArray? {
+        val hardware = screenshot.hardwareBuffer
+        var bitmap: Bitmap? = null
+        var scaled: Bitmap? = null
+        try {
+            bitmap = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace) ?: return null
+            val width = bitmap.width
+            val height = bitmap.height
+            if (width <= 0 || height <= 0) return null
+            val longSide = max(width, height)
+            val scale = if (longSide <= maxLongSide) 1f else maxLongSide.toFloat() / longSide
+            val targetWidth = max(1, (width * scale).roundToInt())
+            val targetHeight = max(1, (height * scale).roundToInt())
+
+            // 하드웨어 비트맵은 Canvas로 바로 줄일 수 없어 소프트웨어로 한 번 복사한다.
+            val soft = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            scaled = Bitmap.createScaledBitmap(soft, targetWidth, targetHeight, true)
+            if (scaled !== soft) soft.recycle()
+
+            val out = ByteArrayOutputStream(16 * 1024)
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            return out.toByteArray()
+        } finally {
+            try {
+                hardware.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                if (scaled != null && !scaled.isRecycled) scaled.recycle()
+            } catch (_: Throwable) {
+            }
+            try {
+                if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun globalAction(action: Int) {

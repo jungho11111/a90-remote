@@ -1,6 +1,7 @@
 package com.jjanggyu.a90remote.host
 
 import android.util.Log
+import com.jjanggyu.a90remote.Protocol
 import org.java_websocket.WebSocket
 import org.java_websocket.handshake.ClientHandshake
 import org.java_websocket.server.WebSocketServer
@@ -14,8 +15,11 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 공기계에서 도는 WebSocket 서버.
- * - JPEG 프레임(바이너리)을 접속한 보는 폰으로 계속 보낸다.
- * - 보는 폰이 보내는 JSON(tap/swipe/action/quality/ping)을 받아 넘긴다.
+ *
+ * - "보는" 접속(영상 모드): H.264 설정/프레임 패킷을 계속 보낸다.
+ * - "바둑판" 접속(썸네일 모드): 인코더에 포함되지 않고, 요청할 때만 0x03 썸네일 한 장을 받는다.
+ *   → 20대를 한 화면에 띄워도 H.264 디코더 한도(6~8개)와 대역폭을 먹지 않는다.
+ * - 보는 폰이 보내는 JSON(tap/swipe/touch/action/quality/mode/snapshot/ping)을 받아 넘긴다.
  */
 class RemoteServer(
     private val port: Int,
@@ -24,7 +28,14 @@ class RemoteServer(
 ) {
 
     interface Listener {
-        fun onClientCountChanged(count: Int)
+        fun onViewerCountChanged(count: Int)
+
+        /** 새 보는 폰이 영상 모드로 붙었다(첫 화면을 위해 키프레임 필요) */
+        fun onViewerStarted()
+
+        /** 바둑판용 썸네일 요청. JPEG을 넘기면(없으면 null) 그 접속으로만 보낸다. */
+        fun onSnapshotRequest(respond: (ByteArray?) -> Unit)
+
         fun onTap(x: Double, y: Double)
         fun onSwipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMs: Long)
         fun onTouchDown(x: Double, y: Double)
@@ -38,10 +49,18 @@ class RemoteServer(
     companion object {
         private const val TAG = "A90Server"
         const val CLOSE_BAD_PIN = 4001
+        private const val MODE_VIDEO = "video"
+        private const val MODE_THUMB = "thumb"
     }
 
+    /** 인증은 됐지만 영상은 안 받는 접속(썸네일 전용) */
     private val authorized: MutableSet<WebSocket> =
         Collections.newSetFromMap(ConcurrentHashMap<WebSocket, Boolean>())
+
+    /** 그중 영상(H.264)을 받는 접속 */
+    private val viewers: MutableSet<WebSocket> =
+        Collections.newSetFromMap(ConcurrentHashMap<WebSocket, Boolean>())
+
     private val waiting: MutableSet<WebSocket> =
         Collections.newSetFromMap(ConcurrentHashMap<WebSocket, Boolean>())
 
@@ -52,26 +71,38 @@ class RemoteServer(
     @Volatile
     private var server: WebSocketServer? = null
 
+    /** 마지막 설정 패킷. 새로 붙는 폰에 바로 보내 첫 화면 지연을 없앤다. */
+    @Volatile
+    private var latestConfig: ByteArray? = null
+
+    /** 모드를 말하지 않는 접속(구버전 뷰어)을 영상으로 올리기까지의 유예 시간 */
+    private val defaultViewerDelayMs = 200L
+
     val clientCount: Int
-        get() = authorized.size
+        get() = viewers.size
 
     fun start() {
         val socketServer = object : WebSocketServer(InetSocketAddress(port)) {
             override fun onOpen(conn: WebSocket, handshake: ClientHandshake) {
                 if (pinProvider().isEmpty()) {
                     authorized.add(conn)
-                    notifyCount()
+                    // 썸네일 전용 접속(바둑판·동기화)이 곧 모드를 알려 준다.
+                    // 모드를 안 알리는 구버전 뷰어는 잠깐 뒤 영상으로 올린다.
+                    scheduleDefaultViewer(conn)
                 } else {
                     waiting.add(conn)
-                    scheduler.schedule({
-                        if (!authorized.contains(conn)) {
-                            try {
-                                conn.close(CLOSE_BAD_PIN, "pin required")
-                            } catch (_: Throwable) {
+                    try {
+                        scheduler.schedule({
+                            if (!authorized.contains(conn)) {
+                                try {
+                                    conn.close(CLOSE_BAD_PIN, "pin required")
+                                } catch (_: Throwable) {
+                                }
+                                waiting.remove(conn)
                             }
-                            waiting.remove(conn)
-                        }
-                    }, 10, TimeUnit.SECONDS)
+                        }, 10, TimeUnit.SECONDS)
+                    } catch (_: Throwable) {
+                    }
                 }
                 try {
                     conn.send("""{"type":"hello","port":$port}""")
@@ -82,7 +113,7 @@ class RemoteServer(
             override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) {
                 authorized.remove(conn)
                 waiting.remove(conn)
-                notifyCount()
+                if (viewers.remove(conn)) notifyCount()
             }
 
             override fun onMessage(conn: WebSocket, message: String) {
@@ -118,26 +149,69 @@ class RemoteServer(
         }
         server = null
         authorized.clear()
+        viewers.clear()
         waiting.clear()
+        latestConfig = null
         notifyCount()
         scheduler.shutdownNow()
     }
 
-    fun sendFrame(jpeg: ByteArray) {
-        if (authorized.isEmpty()) return
-        for (conn in authorized) {
+    /** 인코더가 새 설정을 만들었을 때: 캐시하고 보는 폰 모두에게 보낸다. */
+    fun sendConfig(config: ByteArray) {
+        latestConfig = config
+        for (conn in viewers) sendBinary(conn, config)
+    }
+
+    /** 화면 크기가 바뀌어 이전 설정이 무효가 되었을 때(새 설정이 곧 도착한다). */
+    fun clearConfig() {
+        latestConfig = null
+    }
+
+    /** H.264 프레임 한 개. 느린 기기(밀린 큐)에는 버려서 지연이 쌓이지 않게 한다. */
+    fun sendVideo(frame: ByteArray) {
+        if (viewers.isEmpty()) return
+        for (conn in viewers) {
             if (!conn.isOpen) continue
-            // 느린 기기(밀린 큐)에는 프레임을 버려서 메모리와 지연이 쌓이지 않게 한다.
             if (conn.hasBufferedData()) continue
-            try {
-                conn.send(ByteBuffer.wrap(jpeg))
-            } catch (_: Throwable) {
-            }
+            sendBinary(conn, frame)
+        }
+    }
+
+    private fun sendBinary(conn: WebSocket, bytes: ByteArray) {
+        try {
+            conn.send(ByteBuffer.wrap(bytes))
+        } catch (_: Throwable) {
         }
     }
 
     private fun notifyCount() {
-        listener.onClientCountChanged(authorized.size)
+        listener.onViewerCountChanged(viewers.size)
+    }
+
+    /** 영상 모드로 올린다(설정 패킷 선전송 + 키프레임 요청). */
+    private fun becomeViewer(conn: WebSocket) {
+        if (!authorized.contains(conn)) return
+        conn.setAttachment(MODE_VIDEO)
+        if (!viewers.add(conn)) return
+        latestConfig?.let { sendBinary(conn, it) }
+        notifyCount()
+        listener.onViewerStarted()
+    }
+
+    /** 모드를 안 밝힌 접속은 조금 기다렸다가 기본값(영상)으로 본다. */
+    private fun scheduleDefaultViewer(conn: WebSocket) {
+        try {
+            scheduler.schedule({
+                val declared = conn.getAttachment<String>()
+                if (declared == null && authorized.contains(conn)) becomeViewer(conn)
+            }, defaultViewerDelayMs, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun dropViewer(conn: WebSocket) {
+        conn.setAttachment(MODE_THUMB)
+        if (viewers.remove(conn)) notifyCount()
     }
 
     private fun handleText(conn: WebSocket, text: String) {
@@ -158,7 +232,11 @@ class RemoteServer(
                         conn.send("""{"type":"auth","ok":true}""")
                     } catch (_: Throwable) {
                     }
-                    notifyCount()
+                    when (json.optString("mode")) {
+                        MODE_THUMB -> dropViewer(conn)
+                        MODE_VIDEO -> becomeViewer(conn)
+                        else -> scheduleDefaultViewer(conn)
+                    }
                 } else {
                     try {
                         conn.send("""{"type":"auth","ok":false}""")
@@ -169,6 +247,20 @@ class RemoteServer(
                     } catch (_: Throwable) {
                     }
                     waiting.remove(conn)
+                }
+            }
+
+            "mode" -> {
+                if (!authorized.contains(conn)) return
+                if (json.optString("value") == MODE_THUMB) dropViewer(conn) else becomeViewer(conn)
+            }
+
+            "snapshot" -> {
+                if (!authorized.contains(conn)) return
+                listener.onSnapshotRequest { jpeg ->
+                    if (jpeg != null && conn.isOpen) {
+                        sendBinary(conn, Protocol.thumbnail(jpeg))
+                    }
                 }
             }
 
