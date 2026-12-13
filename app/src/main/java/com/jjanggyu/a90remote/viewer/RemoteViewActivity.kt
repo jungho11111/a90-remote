@@ -289,7 +289,7 @@ class RemoteViewActivity : AppCompatActivity(), FrameView.GestureListener {
             pendingSince = now
             return
         }
-        if (now - pendingSince < 400L) return
+        if (now - pendingSince < 80L) return
         streamLandscape = landscape
         pendingSince = 0L
         try {

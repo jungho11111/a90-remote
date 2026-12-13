@@ -42,8 +42,8 @@ class ScreenCapture(
 
     companion object {
         private const val TAG = "A90Capture"
-        private const val JPEG_QUALITY = 75
-        private const val TARGET_FPS = 15
+        private const val JPEG_QUALITY = 60
+        private const val TARGET_FPS = 24
         private const val MIN_LONG_SIDE = 320
     }
 
@@ -92,7 +92,7 @@ class ScreenCapture(
         override fun run() {
             if (stopped) return
             rebuild(force = false)
-            handler.postDelayed(this, 700L)
+            handler.postDelayed(this, 250L)
         }
     }
 
@@ -103,7 +103,7 @@ class ScreenCapture(
         }
         handler.post {
             rebuild(force = true)
-            handler.postDelayed(watchdog, 700L)
+            handler.postDelayed(watchdog, 250L)
         }
     }
 
