@@ -668,9 +668,9 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
 
     private fun clampMenuToggle(parent: View) {
         if (parent.width <= 0 || parent.height <= 0 || btnMenuToggle.width <= 0) return
-        val margin = dp(8).toFloat()
-        val maxX = (parent.width - btnMenuToggle.width - margin).coerceAtLeast(margin)
-        val maxY = (parent.height - btnMenuToggle.height - margin).coerceAtLeast(margin)
+        val margin = 8f * resources.displayMetrics.density
+        val maxX = ((parent.width - btnMenuToggle.width).toFloat() - margin).coerceAtLeast(margin)
+        val maxY = ((parent.height - btnMenuToggle.height).toFloat() - margin).coerceAtLeast(margin)
         btnMenuToggle.x = btnMenuToggle.x.coerceIn(margin, maxX)
         btnMenuToggle.y = btnMenuToggle.y.coerceIn(margin, maxY)
     }

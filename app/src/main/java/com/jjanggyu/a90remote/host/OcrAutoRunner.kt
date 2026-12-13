@@ -187,6 +187,7 @@ object OcrAutoRunner {
         if (width <= 0 || height <= 0 || keywords.isEmpty()) return null
         val currentVisible = HashSet<String>()
         var chosenBox: Rect? = null
+        var chosenText = ""
 
         for (block in text.textBlocks) {
             for (line in block.lines) {
@@ -201,6 +202,7 @@ object OcrAutoRunner {
                     currentVisible.add(key)
                     if (chosenBox == null && !prevVisibleKeys.contains(key)) {
                         chosenBox = box
+                        chosenText = element.text
                     }
                 }
                 // 글자가 낱개로 쪼개져 있으면 줄 전체로 한 번 더 본다.
@@ -212,13 +214,21 @@ object OcrAutoRunner {
                         currentVisible.add(key)
                         if (chosenBox == null && !prevVisibleKeys.contains(key)) {
                             chosenBox = box
+                            chosenText = line.text
                         }
                     }
                 }
             }
         }
 
-        prevVisibleKeys = currentVisible
+        val cleanChosen = chosenText.replace(" ", "").replace("\n", "")
+        val isQuestTrigger = cleanChosen.contains("메인") || cleanChosen.contains("퀘스트")
+        // 확인/건너뛰기 등 팝업·대화를 처리했으면 다음 스캔에서 메인을 다시 1번 누를 수 있게 비운다.
+        prevVisibleKeys = if (chosenBox != null && !isQuestTrigger) {
+            emptySet()
+        } else {
+            currentVisible
+        }
         return chosenBox?.let { randomPointIn(it, width, height) }
     }
 
