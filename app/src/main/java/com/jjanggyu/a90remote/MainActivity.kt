@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.jjanggyu.a90remote.host.BrightnessGuard
 import com.jjanggyu.a90remote.host.HostScreen
 import com.jjanggyu.a90remote.host.HostState
 import com.jjanggyu.a90remote.host.ScreenShareService
@@ -77,12 +78,41 @@ class MainActivity : AppCompatActivity() {
         viewerView.visibility = View.GONE
         viewerScreen.onHidden()
         hostScreen.refresh()
+        applyHostWindowBrightness()
     }
 
     private fun showViewer() {
         hostView.visibility = View.GONE
         viewerView.visibility = View.VISIBLE
+        resetWindowBrightness()
         viewerScreen.refresh()
+    }
+
+    /**
+     * 밝기 권한(WRITE_SETTINGS)이 없을 때의 대체 수단:
+     * 공기계 탭을 보고 있는 동안 이 앱 화면만 아주 어둡게 유지한다.
+     */
+    private fun applyHostWindowBrightness() {
+        try {
+            val attrs = window.attributes
+            val value = BrightnessGuard.windowBrightness(this)
+            if (attrs.screenBrightness != value) {
+                attrs.screenBrightness = value
+                window.attributes = attrs
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun resetWindowBrightness() {
+        try {
+            val attrs = window.attributes
+            if (attrs.screenBrightness != android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                attrs.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = attrs
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun requestScreenCapture() {
@@ -116,5 +146,6 @@ class MainActivity : AppCompatActivity() {
         hostScreen.refresh()
         HostState.publish()
         if (viewerView.visibility == View.VISIBLE) viewerScreen.onVisible()
+        if (hostView.visibility == View.VISIBLE) applyHostWindowBrightness()
     }
 }

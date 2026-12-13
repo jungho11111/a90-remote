@@ -281,6 +281,72 @@ class RemoteAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * 글자 인식(OCR)용 화면 한 장.
+     *
+     * 썸네일과 같은 takeScreenshot 통로를 쓰되(안드로이드가 초당 호출 수를 제한한다)
+     * JPEG로 줄이지 않고 원본 크기 ARGB 비트맵을 준다. 받은 쪽이 다 쓰고 recycle 해야 한다.
+     */
+    fun captureBitmapForOcr(callback: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            callback(null)
+            return
+        }
+        mainHandler.post {
+            val wait = THUMBNAIL_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastThumbnailAt)
+            if (wait > 0L) {
+                mainHandler.postDelayed({ takeBitmapNow(callback) }, wait + 30L)
+                return@post
+            }
+            takeBitmapNow(callback)
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun takeBitmapNow(callback: (Bitmap?) -> Unit) {
+        lastThumbnailAt = SystemClock.elapsedRealtime()
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        var result: Bitmap? = null
+                        var hardware: Bitmap? = null
+                        try {
+                            val buffer = screenshot.hardwareBuffer
+                            hardware = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                            if (hardware != null) {
+                                // 하드웨어 비트맵은 ML Kit이 읽지 못해서 소프트웨어로 한 번 복사한다.
+                                result = hardware.copy(Bitmap.Config.ARGB_8888, false)
+                            }
+                            try {
+                                buffer.close()
+                            } catch (_: Throwable) {
+                            }
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "ocr bitmap failed", t)
+                        } finally {
+                            try {
+                                if (hardware != null && !hardware.isRecycled) hardware.recycle()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        callback(result)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.i(TAG, "takeScreenshot(ocr) failed: $errorCode")
+                        callback(null)
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "takeScreenshot(ocr) error", t)
+            callback(null)
+        }
+    }
+
     @TargetApi(Build.VERSION_CODES.R)
     private fun encodeScreenshot(
         screenshot: ScreenshotResult,

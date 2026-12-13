@@ -43,6 +43,10 @@ class RemoteServer(
         fun onTouchUp(x: Double, y: Double)
         fun onAction(name: String)
         fun onQualityRequest(longSide: Int)
+
+        /** 리모컨의 도구 메뉴에서 온 글자 인식(OCR) 설정. null이면 그대로 두라는 뜻. */
+        fun onOcrRequest(enabled: Boolean?, keywords: String?)
+
         fun onServerError(message: String)
     }
 
@@ -184,6 +188,17 @@ class RemoteServer(
         }
     }
 
+    /** 모든 접속(영상·썸네일 전용 포함)에 짧은 JSON 상태를 알린다. */
+    fun sendTextToAll(text: String) {
+        for (conn in authorized) {
+            if (!conn.isOpen) continue
+            try {
+                conn.send(text)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun notifyCount() {
         listener.onViewerCountChanged(viewers.size)
     }
@@ -309,6 +324,13 @@ class RemoteServer(
                 listener.onQualityRequest(
                     if (value == "540p") HostPrefs.LONG_SIDE_540 else HostPrefs.LONG_SIDE_720
                 )
+            }
+
+            "ocr" -> {
+                if (!authorized.contains(conn)) return
+                val enabled = if (json.has("enabled")) json.optBoolean("enabled") else null
+                val keywords = json.optString("keywords", "")
+                listener.onOcrRequest(enabled, keywords.ifBlank { null })
             }
 
             "ping" -> {

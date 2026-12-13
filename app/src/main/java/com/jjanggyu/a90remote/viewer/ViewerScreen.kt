@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.View
 import android.widget.Button
@@ -38,6 +39,13 @@ class ViewerScreen(
     private val devices: MutableList<Device> = store.load()
     private val thumbs = HashMap<String, Bitmap>()
 
+    /** 썸네일이 멈췄거나 꺼진 기기 id (바둑판에서 빨간 테두리) */
+    private val stuckIds = HashSet<String>()
+
+    /** 기기별 마지막 썸네일 지문(픽셀 표본 해시)과 그 지문이 마지막으로 바뀐 시각 */
+    private val thumbSignatures = HashMap<String, Long>()
+    private val thumbChangedAt = HashMap<String, Long>()
+
     private val listAdapter = DeviceAdapter(
         items = devices,
         onClick = { device -> open(device) },
@@ -47,6 +55,7 @@ class ViewerScreen(
     private val gridAdapter = DeviceGridAdapter(
         items = devices,
         thumbs = thumbs,
+        stuckIds = stuckIds,
         onClick = { device -> open(device) }
     )
 
@@ -79,6 +88,15 @@ class ViewerScreen(
         }
     }
 
+    /** 꺼짐·멈춤 경보를 1초마다 다시 계산한다(15초 정지 판정을 놓치지 않게). */
+    private val alertTicker = object : Runnable {
+        override fun run() {
+            if (!polling) return
+            refreshAlerts()
+            ui.postDelayed(this, ALERT_INTERVAL_MS)
+        }
+    }
+
     init {
         recycler.layoutManager = LinearLayoutManager(activity)
         recycler.adapter = listAdapter
@@ -108,14 +126,17 @@ class ViewerScreen(
         polling = true
         ui.removeCallbacks(probeTicker)
         ui.removeCallbacks(thumbTicker)
+        ui.removeCallbacks(alertTicker)
         ui.postDelayed(probeTicker, PROBE_INTERVAL_MS)
         ui.postDelayed(thumbTicker, 600L)
+        ui.postDelayed(alertTicker, 1000L)
     }
 
     fun onHidden() {
         polling = false
         ui.removeCallbacks(probeTicker)
         ui.removeCallbacks(thumbTicker)
+        ui.removeCallbacks(alertTicker)
     }
 
     private fun setGridMode(enabled: Boolean) {
@@ -154,10 +175,18 @@ class ViewerScreen(
             DeviceProbe.probe(device.host, device.port) { online ->
                 ui.post {
                     if (device.online != online) {
+                        val wasOffline = device.online == false
                         device.online = online
-                        if (!online) dropThumb(device)
+                        if (!online) {
+                            dropThumb(device)
+                        } else if (wasOffline) {
+                            // 다시 살아났으면 "멈춤" 판정을 처음부터 다시 센다.
+                            thumbSignatures.remove(device.id)
+                            thumbChangedAt.remove(device.id)
+                        }
                     }
                     notifyDevice(device)
+                    refreshAlerts()
                 }
             }
         }
@@ -179,21 +208,94 @@ class ViewerScreen(
             launched++
             DeviceProbe.fetchThumbnail(device.host, device.port, device.pin) { bitmap ->
                 if (bitmap == null) return@fetchThumbnail
+                val signature = signatureOf(bitmap)
                 ui.post {
                     val previous = thumbs.put(device.id, bitmap)
                     if (previous != null && previous !== bitmap && !previous.isRecycled) {
                         previous.recycle()
                     }
+                    val now = SystemClock.elapsedRealtime()
+                    val before = thumbSignatures.put(device.id, signature)
+                    if (before == null || before != signature || (thumbChangedAt[device.id] ?: 0L) == 0L) {
+                        thumbChangedAt[device.id] = now
+                    }
+                    if (device.online != true) device.online = true
                     notifyDevice(device)
+                    refreshAlerts()
                 }
             }
         }
     }
 
     private fun dropThumb(device: Device) {
-        val previous = thumbs.remove(device.id) ?: return
-        if (!previous.isRecycled) previous.recycle()
+        thumbSignatures.remove(device.id)
+        thumbChangedAt.remove(device.id)
+        val previous = thumbs.remove(device.id)
+        if (previous != null && !previous.isRecycled) previous.recycle()
         notifyDevice(device)
+    }
+
+    // ------------------------------------------------------------ 멈춤/끊김 경보
+
+    /**
+     * 카드 상태를 다시 계산한다.
+     *   - 오프라인            → 바로 빨간 테두리("끊김")
+     *   - 썸네일이 15초째 그대로 → 빨간 테두리("멈춤")  (게임이 죽거나 화면이 얼었을 때)
+     */
+    private fun refreshAlerts() {
+        if (devices.isEmpty()) {
+            if (stuckIds.isNotEmpty()) {
+                stuckIds.clear()
+                gridAdapter.notifyDataSetChanged()
+            }
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        var changed = false
+        for (device in devices) {
+            val stale = when (device.online) {
+                false -> true
+                null -> false
+                else -> {
+                    val since = thumbChangedAt[device.id] ?: 0L
+                    since > 0L && now - since >= FROZEN_MS
+                }
+            }
+            val had = stuckIds.contains(device.id)
+            if (stale != had) {
+                if (stale) stuckIds.add(device.id) else stuckIds.remove(device.id)
+                changed = true
+            }
+        }
+        if (changed) gridAdapter.notifyDataSetChanged()
+    }
+
+    /**
+     * 썸네일 지문: 화면을 16x16으로 솎아 낸 픽셀 값의 해시.
+     * (같은 화면이면 같은 값 → 값이 그대로면 화면이 멈춘 것으로 본다)
+     *
+     * 위쪽 8%는 상태바(시계)라서 뺀다. 시간이 바뀔 때마다 "화면이 바뀌었다"고
+     * 잘못 판정하면 멈춘 기기를 놓치기 때문이다.
+     */
+    private fun signatureOf(bitmap: Bitmap): Long {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return 0L
+        var hash = 1125899906842597L
+        val stepX = (width / 16).coerceAtLeast(1)
+        val startY = (height * 0.08f).toInt()
+        val endY = (height * 0.96f).toInt().coerceAtLeast(startY + 1)
+        val stepY = ((endY - startY) / 16).coerceAtLeast(1)
+        var y = startY
+        while (y < endY) {
+            var x = 0
+            while (x < width) {
+                hash = hash * 31 + bitmap.getPixel(x, y)
+                x += stepX
+            }
+            y += stepY
+        }
+        return hash
     }
 
     private fun pruneThumbs() {
@@ -207,6 +309,9 @@ class ViewerScreen(
                 iterator.remove()
             }
         }
+        thumbSignatures.keys.retainAll(ids)
+        thumbChangedAt.keys.retainAll(ids)
+        stuckIds.retainAll(ids)
     }
 
     // ------------------------------------------------------------ 열기 / 수정 / 삭제
@@ -486,6 +591,10 @@ class ViewerScreen(
         private const val THUMB_INTERVAL_MS = 3000L
         private const val THUMB_PER_TICK = 3
         private const val MAX_PENDING = 4
+        private const val ALERT_INTERVAL_MS = 1000L
+
+        /** 썸네일이 이만큼 그대로면 "멈춤"으로 본다 */
+        private const val FROZEN_MS = 15_000L
 
         private val SPLIT_REGEX = Regex("[,;\\s]+")
         private val IPV4_REGEX = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")

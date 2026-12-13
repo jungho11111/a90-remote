@@ -28,6 +28,13 @@ object HostState {
     @Volatile
     var error: String? = null
 
+    /** 글자 인식(OCR) 자동 클릭이 돌고 있는지 / 지금까지 누른 횟수 */
+    @Volatile
+    var ocrEnabled: Boolean = false
+
+    @Volatile
+    var ocrHits: Int = 0
+
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 

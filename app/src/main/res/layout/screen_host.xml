@@ -171,6 +171,44 @@
                 android:text="@string/host_btn_share_start" />
         </LinearLayout>
 
+        <!-- 공기계 보호 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/host_protect_section"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchVolumeLock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/host_volume_lock" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchDim"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/host_dim" />
+
+            <TextView
+                android:id="@+id/txtDimHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/host_dim_hint"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <!-- PIN -->
         <LinearLayout
             android:layout_width="match_parent"

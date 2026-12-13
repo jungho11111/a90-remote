@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 멈췄거나 꺼진 기기 카드: 선명한 빨간 테두리 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#1AFF3B30" />
+    <corners android:radius="12dp" />
+    <stroke
+        android:width="2dp"
+        android:color="#FF3B30" />
+</shape>

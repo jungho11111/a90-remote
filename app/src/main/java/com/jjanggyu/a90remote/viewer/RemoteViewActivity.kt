@@ -6,10 +6,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -47,9 +52,18 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
     private lateinit var txtStatus: TextView
     private lateinit var btnQuality: TextView
     private lateinit var btnSync: TextView
+    private lateinit var btnTools: TextView
     private lateinit var remoteToolbar: View
     private lateinit var btnMenuToggle: TextView
     private var menuExpanded = false
+
+    /** 동작 녹화/재생 매크로 */
+    private val macro by lazy { MacroRecorder(this) }
+    private var playing = false
+    private var playToken = 0
+
+    /** 글자 인식(OCR) 자동 클릭 상태 — 도구 메뉴에서 켜고 끈다 */
+    private var ocrEnabled = false
 
     private val ui = Handler(Looper.getMainLooper())
     private var decodeThread: HandlerThread? = null
@@ -130,8 +144,10 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         txtStatus = findViewById(R.id.txtStatus)
         btnQuality = findViewById(R.id.btnQuality)
         btnSync = findViewById(R.id.btnSync)
+        btnTools = findViewById(R.id.btnTools)
         remoteToolbar = findViewById(R.id.remoteToolbar)
         btnMenuToggle = findViewById(R.id.btnMenuToggle)
+        ocrEnabled = ToolPrefs.isOcrEnabled(this)
         setupMenuToggle()
 
         videoView.gestureListener = this
@@ -145,6 +161,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         findViewById<View>(R.id.btnDisconnect).setOnClickListener { finish() }
         btnQuality.setOnClickListener { toggleQuality() }
         btnSync.setOnClickListener { toggleSync() }
+        btnTools.setOnClickListener { showToolsDialog() }
 
         videoView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -208,6 +225,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
                 ui.post {
                     updateStatus()
                     applyRequestedQuality()
+                    if (ocrEnabled) client?.send(ocrJson())
                     ui.removeCallbacks(heartbeatTicker)
                     ui.postDelayed(heartbeatTicker, 4000L)
                 }
@@ -279,7 +297,23 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
     private fun handleText(text: String) {
         try {
             val json = JSONObject(text)
-            if (json.optString("type") != "auth") return
+            val type = json.optString("type")
+            if (type == "ocr") {
+                if (json.optString("error") == "accessibility") {
+                    ocrEnabled = false
+                    ToolPrefs.setOcrEnabled(this, false)
+                    ui.post {
+                        updateToolsLabel()
+                        Toast.makeText(
+                            this@RemoteViewActivity,
+                            R.string.remote_tools_ocr_need_accessibility,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                return
+            }
+            if (type != "auth") return
             if (!json.optBoolean("ok", true)) {
                 ui.post {
                     Toast.makeText(this, R.string.remote_pin_wrong, Toast.LENGTH_LONG).show()
@@ -505,6 +539,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         updateStatus()
         for (device in targets) {
             if (device.host == host && device.port == port) continue
+            var createdClient: RemoteClient? = null
             val syncClient = RemoteClient(
                 device.host,
                 device.port,
@@ -520,6 +555,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
                             syncConnected++
                             updateStatus()
                         }
+                        if (ocrEnabled) createdClient?.send(ocrJson())
                     }
 
                     override fun onText(text: String) {
@@ -539,6 +575,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
                     }
                 }
             )
+            createdClient = syncClient
             syncClients.add(syncClient)
             syncClient.connect()
         }
@@ -647,15 +684,212 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         }
         if (fps > 0) builder.append(" · ").append(fps).append("fps")
         if (syncEnabled) builder.append(" · 동기화 ").append(syncConnected).append("대")
+        if (ocrEnabled) builder.append(" · OCR")
         txtStatus.text = builder.toString()
+        if (::btnTools.isInitialized) updateToolsLabel()
+    }
+
+    // ---------------------------------------------------------------- 도구 메뉴 (OCR · 매크로)
+
+    /** 도구 버튼은 녹화·재생 중일 때만 짧게 알려 준다(평소엔 "도구 ▾"). */
+    private fun updateToolsLabel() {
+        if (!::btnTools.isInitialized) return
+        btnTools.text = when {
+            macro.isRecording -> getString(R.string.remote_recording_label)
+            playing -> getString(R.string.remote_replaying_label)
+            else -> getString(R.string.remote_tools_label)
+        }
+    }
+
+    /**
+     * 툴바는 두 줄만 두고, 나머지 기능은 이 창 하나에 모아 둔다.
+     *  - OCR 자동 클릭 켜기/끄기 + 키워드 설정
+     *  - 동작 녹화 시작/중지, 녹화 동작 재생/중지
+     */
+    private fun showToolsDialog() {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+            gravity = Gravity.START
+        }
+        val btnOcr = Button(this)
+        val btnKeywords = Button(this)
+        val btnRecord = Button(this)
+        val btnReplay = Button(this)
+        val info = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFF666666.toInt())
+            setPadding(0, dp(10), 0, 0)
+        }
+        for (button in listOf(btnOcr, btnKeywords, btnRecord, btnReplay)) {
+            column.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            )
+        }
+        column.addView(info)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.remote_tools_title)
+            .setView(column)
+            .setNegativeButton(R.string.dialog_close, null)
+            .create()
+
+        fun refresh() {
+            btnOcr.text = getString(
+                if (ocrEnabled) R.string.remote_tools_ocr_on else R.string.remote_tools_ocr_off
+            )
+            btnKeywords.text = getString(R.string.remote_tools_keywords)
+            btnRecord.text = if (macro.isRecording) {
+                getString(R.string.remote_tools_record_stop, macro.recordedCount)
+            } else {
+                getString(R.string.remote_tools_record_start)
+            }
+            btnReplay.text = getString(
+                if (playing) R.string.remote_tools_replay_stop else R.string.remote_tools_replay
+            )
+            val count = macro.savedCount()
+            info.text = if (count > 0) {
+                getString(R.string.remote_tools_info, count)
+            } else {
+                getString(R.string.remote_tools_info_empty)
+            }
+            updateToolsLabel()
+        }
+
+        btnOcr.setOnClickListener {
+            ocrEnabled = !ocrEnabled
+            ToolPrefs.setOcrEnabled(this, ocrEnabled)
+            broadcastOcr()
+            refresh()
+        }
+
+        btnKeywords.setOnClickListener {
+            val edit = EditText(this).apply {
+                setText(ToolPrefs.keywords(this@RemoteViewActivity))
+                setSelection(text.length)
+                hint = getString(R.string.remote_tools_keywords_hint)
+                maxLines = 3
+            }
+            val wrapper = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(4), dp(20), 0)
+                addView(edit)
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.remote_tools_keywords_title)
+                .setView(wrapper)
+                .setPositiveButton(R.string.dialog_ok) { _, _ ->
+                    val text = edit.text.toString().trim()
+                    ToolPrefs.setKeywords(
+                        this,
+                        text.ifEmpty { ToolPrefs.DEFAULT_KEYWORDS }
+                    )
+                    if (ocrEnabled) broadcastOcr()
+                    refresh()
+                }
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show()
+        }
+
+        btnRecord.setOnClickListener {
+            if (macro.isRecording) {
+                stopReplay()
+                val saved = macro.stopRecording()
+                Toast.makeText(
+                    this,
+                    if (saved) {
+                        getString(R.string.remote_tools_info, macro.savedCount())
+                    } else {
+                        getString(R.string.remote_tools_info_empty)
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                stopReplay()
+                macro.startRecording()
+            }
+            refresh()
+        }
+
+        btnReplay.setOnClickListener {
+            if (playing) {
+                stopReplay()
+                refresh()
+                return@setOnClickListener
+            }
+            if (macro.isRecording) {
+                macro.stopRecording()
+            }
+            val steps = macro.load()
+            if (steps.isEmpty()) {
+                Toast.makeText(this, R.string.remote_tools_no_macro, Toast.LENGTH_SHORT).show()
+                refresh()
+                return@setOnClickListener
+            }
+            startReplay(steps)
+            refresh()
+        }
+
+        refresh()
+        dialog.show()
+    }
+
+    /** 지금 설정을 모든 대상(보는 화면 + 동기화 기기)에 알린다. */
+    private fun broadcastOcr() {
+        broadcast(ocrJson())
+    }
+
+    private fun ocrJson(): String {
+        val json = JSONObject()
+        json.put("type", "ocr")
+        json.put("enabled", ocrEnabled)
+        json.put("keywords", ToolPrefs.keywords(this))
+        return json.toString()
+    }
+
+    /** 녹화된 순서를 사람이 했던 간격 그대로 다시 보낸다(현재 기기 + 동기화 기기). */
+    private fun startReplay(steps: List<MacroStep>) {
+        playing = true
+        val token = ++playToken
+        var at = 0L
+        for (index in steps.indices) {
+            val step = steps[index]
+            at += step.delayMs.coerceIn(0L, 4000L)
+            ui.postDelayed({
+                if (finished || !playing || playToken != token) return@postDelayed
+                broadcast(step.toJson())
+                if (index == steps.lastIndex) {
+                    playing = false
+                    updateToolsLabel()
+                }
+            }, at)
+        }
+        updateToolsLabel()
+    }
+
+    private fun stopReplay() {
+        playing = false
+        playToken++
+        updateToolsLabel()
     }
 
     // VideoSurfaceView.GestureListener
     override fun onTap(nx: Float, ny: Float) {
+        if (macro.isRecording) macro.recordTap(nx.toDouble(), ny.toDouble())
         broadcast("""{"type":"tap","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
     }
 
     override fun onSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long) {
+        if (macro.isRecording) {
+            macro.recordSwipe(x1.toDouble(), y1.toDouble(), x2.toDouble(), y2.toDouble(), durationMs)
+        }
         broadcast(
             """{"type":"swipe","x1":${x1.toDouble()},"y1":${y1.toDouble()},""" +
                 """"x2":${x2.toDouble()},"y2":${y2.toDouble()},"ms":$durationMs}"""
@@ -663,14 +897,17 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
     }
 
     override fun onTouchDown(nx: Float, ny: Float) {
+        if (macro.isRecording) macro.recordTouch("down", nx.toDouble(), ny.toDouble())
         broadcast("""{"type":"touch_down","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
     }
 
     override fun onTouchMove(nx: Float, ny: Float) {
+        if (macro.isRecording) macro.recordTouch("move", nx.toDouble(), ny.toDouble())
         broadcast("""{"type":"touch_move","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
     }
 
     override fun onTouchUp(nx: Float, ny: Float) {
+        if (macro.isRecording) macro.recordTouch("up", nx.toDouble(), ny.toDouble())
         broadcast("""{"type":"touch_up","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
     }
 
@@ -682,6 +919,9 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
 
     override fun onDestroy() {
         finished = true
+        playToken++
+        playing = false
+        if (macro.isRecording) macro.stopRecording()
         ui.removeCallbacksAndMessages(null)
         stopSync()
         client?.close()

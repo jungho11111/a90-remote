@@ -91,9 +91,15 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         override fun run() {
             capture?.let { HostState.fps = it.fps }
             HostState.publish()
+            guardTicks++
+            // 밝기는 시스템이 이따금 되돌려 놓을 수 있어서 5초에 한 번 다시 맞춘다.
+            if (guardTicks % 5 == 0) BrightnessGuard.apply(this@ScreenShareService)
             if (!destroying) mainHandler.postDelayed(this, 1000L)
         }
     }
+
+    /** 보호 기능(볼륨·밝기)을 몇 초마다 다시 적용할지 세는 카운터 */
+    private var guardTicks = 0
 
     private val releaseWakeLock = object : Runnable {
         override fun run() {
@@ -207,6 +213,18 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         mainHandler.removeCallbacks(fpsTicker)
         mainHandler.postDelayed(fpsTicker, 1000L)
 
+        // 송출 중 공기계 보호: 볼륨 0 고정 · 화면 최저 밝기
+        guardTicks = 0
+        if (HostPrefs.isVolumeLockEnabled(this)) {
+            MediaVolumeGuard.start(this)
+        }
+        BrightnessGuard.apply(this)
+
+        // 지난번에 켜 둔 글자 인식(OCR) 자동 클릭이 있으면 같이 살린다.
+        if (HostPrefs.isOcrEnabled(this)) {
+            OcrAutoRunner.start(this, HostPrefs.ocrKeywords(this))
+        }
+
         val newServer = RemoteServer(
             port = HostPrefs.port(this),
             pinProvider = { HostPrefs.requiredPin(this) },
@@ -301,6 +319,32 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         capture?.qualityLongSide = longSide
     }
 
+    override fun onOcrRequest(enabled: Boolean?, keywords: String?) {
+        if (keywords != null) {
+            HostPrefs.setOcrKeywords(this, keywords)
+            OcrAutoRunner.updateKeywords(keywords)
+        }
+        if (enabled != null) {
+            HostPrefs.setOcrEnabled(this, enabled)
+            if (enabled) {
+                if (RemoteAccessibilityService.instance == null) {
+                    HostPrefs.setOcrEnabled(this, false)
+                    HostState.error = "공기계에서 접근성(A90 Remote Control)이 꺼져 있어요"
+                    HostState.publish()
+                    server?.sendTextToAll("""{"type":"ocr","enabled":false,"error":"accessibility"}""")
+                    return
+                }
+                OcrAutoRunner.start(this, HostPrefs.ocrKeywords(this))
+            } else {
+                OcrAutoRunner.stop()
+            }
+        }
+        val state = HostPrefs.isOcrEnabled(this)
+        val json = """{"type":"ocr","enabled":$state,"hits":${OcrAutoRunner.hits}}"""
+        server?.sendTextToAll(json)
+        HostState.publish()
+    }
+
     override fun onServerError(message: String) {
         HostState.error = message
         HostState.publish()
@@ -349,6 +393,20 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         destroying = true
         mainHandler.removeCallbacks(fpsTicker)
         releaseScreenWake()
+
+        // 보호 기능을 원래 값으로 되돌린다(볼륨·밝기).
+        try {
+            MediaVolumeGuard.stop(this)
+        } catch (_: Throwable) {
+        }
+        try {
+            BrightnessGuard.restore(this)
+        } catch (_: Throwable) {
+        }
+        try {
+            OcrAutoRunner.stop()
+        } catch (_: Throwable) {
+        }
 
         teardownSession()
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.jjanggyu.a90remote"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
     }
 
     buildTypes {
@@ -54,4 +54,6 @@ dependencies {
         exclude(group = "org.slf4j", module = "slf4j-api")
     }
     implementation("org.slf4j:slf4j-nop:1.7.36")
+    // 한글 글자 인식(퀘스트·팝업 자동 클릭). 모델이 APK에 포함되는 bundle 버전.
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
 }

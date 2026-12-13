@@ -26,6 +26,10 @@
     <string name="host_pin_hint">4자리</string>
     <string name="host_note">※ 화면을 끄거나 게임을 백그라운드로 보내면 송출이 멈춰요. 게임 화면을 띄운 채로 두세요.\n※ H.264 60fps로 보내요(720p 약 2.2Mbps, 540p 약 1.2Mbps). 가로 게임은 자동으로 가로 방향으로 다시 잡아요.\n※ 보는 폰이 붙으면 화면이 꺼져 있어도 3초만 자동으로 켜요.\n※ 20대를 한눈에 볼 때는 썸네일 전용 접속이라 송출·디코더 부담이 없어요.</string>
     <string name="host_state_idle">대기 중 (아직 송출 안 함)</string>
+    <string name="host_protect_section">공기계 보호</string>
+    <string name="host_volume_lock">볼륨 0 고정 (게임 소리 끄기)</string>
+    <string name="host_dim">화면 최저 밝기 유지</string>
+    <string name="host_dim_hint">밝기 권한을 주면 게임 화면까지 어두워져요.</string>
 
     <!-- 내 폰(보기) 화면 -->
     <string name="viewer_title">내 폰 (보기)</string>
@@ -39,6 +43,8 @@
     <string name="viewer_grid_thumb">화면 미리보기</string>
     <string name="viewer_grid_no_thumb">· · ·</string>
     <string name="viewer_grid_offline">오프라인</string>
+    <string name="viewer_grid_stuck">⚠️ 멈춤</string>
+    <string name="viewer_grid_lost">⚠️ 끊김</string>
     <string name="viewer_delete_message">이 기기를 목록에서 지울까요?</string>
 
     <!-- 기기 추가/수정 -->
@@ -51,6 +57,7 @@
     <string name="dialog_ok">저장</string>
     <string name="dialog_cancel">취소</string>
     <string name="dialog_delete">삭제</string>
+    <string name="dialog_close">닫기</string>
     <string name="dialog_edit">수정</string>
     <string name="toast_invalid_host">IP 주소를 넣어 주세요</string>
     <string name="toast_invalid_port">포트는 1~65535 사이여야 해요</string>
@@ -89,4 +96,22 @@
     <string name="remote_sync_all">전체 선택</string>
     <string name="remote_sync_pick_one">기기를 하나 이상 골라 주세요</string>
     <string name="remote_sync_need_devices">동기화할 다른 기기가 없어요</string>
+    <string name="remote_btn_tools">도구 ▾</string>
+    <string name="remote_tools_title">도구</string>
+    <string name="remote_tools_ocr_on">OCR 자동 클릭 : 켜짐</string>
+    <string name="remote_tools_ocr_off">OCR 자동 클릭 : 꺼짐</string>
+    <string name="remote_tools_keywords">OCR 키워드 설정</string>
+    <string name="remote_tools_keywords_title">자동으로 누를 글자</string>
+    <string name="remote_tools_keywords_hint">쉼표로 구분 (예: 수락,완료,건너뛰기)</string>
+    <string name="remote_tools_record_start">● 동작 녹화 시작</string>
+    <string name="remote_tools_record_stop">■ 녹화 중지 (%1$d개)</string>
+    <string name="remote_tools_replay">▶ 녹화 동작 재생</string>
+    <string name="remote_tools_replay_stop">■ 재생 중지</string>
+    <string name="remote_tools_info">저장된 동작 %1$d개</string>
+    <string name="remote_tools_info_empty">아직 녹화한 동작이 없어요</string>
+    <string name="remote_tools_no_macro">먼저 동작을 녹화해 주세요</string>
+    <string name="remote_tools_ocr_need_accessibility">공기계에서 접근성(A90 Remote Control)을 켜야 동작해요</string>
+    <string name="remote_recording_label">● 녹화</string>
+    <string name="remote_replaying_label">▶ 재생</string>
+    <string name="remote_tools_label">도구 ▾</string>
 </resources>

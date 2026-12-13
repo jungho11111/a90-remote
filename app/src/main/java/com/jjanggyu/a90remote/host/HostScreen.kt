@@ -35,10 +35,14 @@ class HostScreen(
     private val btnShare: Button = root.findViewById(R.id.btnShare)
     private val switchPin: SwitchCompat = root.findViewById(R.id.switchPin)
     private val editPin: EditText = root.findViewById(R.id.editPin)
+    private val switchVolumeLock: SwitchCompat = root.findViewById(R.id.switchVolumeLock)
+    private val switchDim: SwitchCompat = root.findViewById(R.id.switchDim)
+    private val txtDimHint: TextView = root.findViewById(R.id.txtDimHint)
 
     private val stateListener: () -> Unit = { render() }
     private var addresses: NetUtils.Result? = null
     private var pinSyncing = false
+    private var protectSyncing = false
     private var attached = false
 
     init {
@@ -77,6 +81,7 @@ class HostScreen(
         })
 
         syncPinUi()
+        setupProtection()
         render()
     }
 
@@ -115,6 +120,36 @@ class HostScreen(
         )
         editPin.isEnabled = enabled
         pinSyncing = false
+    }
+
+    private fun setupProtection() {
+        protectSyncing = true
+        switchVolumeLock.isChecked = HostPrefs.isVolumeLockEnabled(activity)
+        switchDim.isChecked = HostPrefs.isDimEnabled(activity)
+        protectSyncing = false
+
+        switchVolumeLock.setOnCheckedChangeListener { _, checked ->
+            if (protectSyncing) return@setOnCheckedChangeListener
+            HostPrefs.setVolumeLockEnabled(activity, checked)
+            // 송출 중이면 바로 적용/해제한다.
+            if (HostState.streaming) {
+                if (checked) MediaVolumeGuard.start(activity) else MediaVolumeGuard.stop(activity)
+            }
+        }
+
+        switchDim.setOnCheckedChangeListener { _, checked ->
+            if (protectSyncing) return@setOnCheckedChangeListener
+            HostPrefs.setDimEnabled(activity, checked)
+            if (!checked) {
+                BrightnessGuard.restore(activity)
+            } else if (!BrightnessGuard.canWrite(activity)) {
+                // 게임 화면까지 어둡게 하려면 권한이 필요하다 → 권한 화면을 바로 연다.
+                BrightnessGuard.openPermission(activity)
+            } else {
+                BrightnessGuard.apply(activity)
+            }
+            render()
+        }
     }
 
     private fun refreshAddresses() {
@@ -176,6 +211,9 @@ class HostScreen(
             if (HostState.fps > 0) {
                 parts.add("${HostState.fps}fps")
             }
+            if (HostState.ocrEnabled) {
+                parts.add("OCR ${HostState.ocrHits}회")
+            }
             parts.joinToString(" · ")
         } else {
             activity.getString(R.string.host_state_idle)
@@ -187,6 +225,11 @@ class HostScreen(
         }
 
         txtPort.text = "포트: ${HostPrefs.port(activity)}"
+        txtDimHint.visibility = if (BrightnessGuard.needsPermission(activity)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         refreshAccessibility()
     }
 }
