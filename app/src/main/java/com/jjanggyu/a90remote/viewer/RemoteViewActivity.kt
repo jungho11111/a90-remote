@@ -1,5 +1,6 @@
 package com.jjanggyu.a90remote.viewer
 
+import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -7,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -35,6 +37,9 @@ class RemoteViewActivity : AppCompatActivity(), FrameView.GestureListener {
     private lateinit var frameView: FrameView
     private lateinit var txtStatus: TextView
     private lateinit var btnQuality: TextView
+    private lateinit var remoteToolbar: View
+    private lateinit var btnMenuToggle: TextView
+    private var menuExpanded = false
 
     private val ui = Handler(Looper.getMainLooper())
     private var decodeThread: HandlerThread? = null
@@ -89,6 +94,9 @@ class RemoteViewActivity : AppCompatActivity(), FrameView.GestureListener {
         frameView = findViewById(R.id.frameView)
         txtStatus = findViewById(R.id.txtStatus)
         btnQuality = findViewById(R.id.btnQuality)
+        remoteToolbar = findViewById(R.id.remoteToolbar)
+        btnMenuToggle = findViewById(R.id.btnMenuToggle)
+        setupMenuToggle()
 
         frameView.gestureListener = this
         txtStatus.setOnClickListener { reconnect() }
@@ -164,6 +172,7 @@ class RemoteViewActivity : AppCompatActivity(), FrameView.GestureListener {
                 ui.post {
                     if (reason.contains("pin", ignoreCase = true)) {
                         // PIN이 틀렸거나 공기계가 PIN을 요구하는데 비워둔 경우
+                        txtStatus.visibility = View.VISIBLE
                         txtStatus.text = getString(R.string.remote_pin_wrong)
                         Toast.makeText(
                             this@RemoteViewActivity,
@@ -308,7 +317,52 @@ class RemoteViewActivity : AppCompatActivity(), FrameView.GestureListener {
         updateStatus()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupMenuToggle() {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0f
+        var startY = 0f
+        var moved = false
+        btnMenuToggle.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = v.x
+                    startY = v.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (dx * dx + dy * dy > 144f) moved = true
+                    if (moved) {
+                        val parent = v.parent as? View
+                        val maxX = ((parent?.width ?: v.width) - v.width).toFloat().coerceAtLeast(0f)
+                        val maxY = ((parent?.height ?: v.height) - v.height).toFloat().coerceAtLeast(0f)
+                        v.x = (startX + dx).coerceIn(0f, maxX)
+                        v.y = (startY + dy).coerceIn(0f, maxY)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        menuExpanded = !menuExpanded
+                        updateStatus()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun updateStatus() {
+        remoteToolbar.visibility = if (menuExpanded) View.VISIBLE else View.GONE
+        txtStatus.visibility = if (!connected || menuExpanded) View.VISIBLE else View.GONE
+        btnMenuToggle.text = if (menuExpanded) "−" else "☰"
         val state = when {
             connected -> getString(R.string.remote_connected)
             connecting -> getString(R.string.remote_connecting)
