@@ -40,6 +40,8 @@ object OcrAutoRunner {
     var hits: Int = 0
         private set
 
+    private var prevVisibleKeys: Set<String> = emptySet()
+
     private var keywords: List<String> = emptyList()
     private var recognizer: TextRecognizer? = null
     private var appContext: Context? = null
@@ -81,6 +83,7 @@ object OcrAutoRunner {
         recognizer = null
         appContext = null
         keywords = emptyList()
+        prevVisibleKeys = emptySet()
         HostState.ocrEnabled = false
         HostState.publish()
     }
@@ -182,19 +185,48 @@ object OcrAutoRunner {
      */
     private fun pickPoint(text: Text, width: Int, height: Int): Pair<Double, Double>? {
         if (width <= 0 || height <= 0 || keywords.isEmpty()) return null
+        val currentVisible = HashSet<String>()
+        var chosenBox: Rect? = null
+
         for (block in text.textBlocks) {
             for (line in block.lines) {
+                var matchedElement = false
                 for (element in line.elements) {
                     if (!matches(element.text)) continue
-                    element.boundingBox?.let { return randomPointIn(it, width, height) }
+                    val box = element.boundingBox ?: continue
+                    val cy = box.centerY().toDouble() / height
+                    if (cy < 0.07) continue
+                    matchedElement = true
+                    val key = boxKey(element.text, box, width, height)
+                    currentVisible.add(key)
+                    if (chosenBox == null && !prevVisibleKeys.contains(key)) {
+                        chosenBox = box
+                    }
                 }
                 // 글자가 낱개로 쪼개져 있으면 줄 전체로 한 번 더 본다.
-                if (matches(line.text)) {
-                    line.boundingBox?.let { return randomPointIn(it, width, height) }
+                if (!matchedElement && matches(line.text)) {
+                    val box = line.boundingBox ?: continue
+                    val cy = box.centerY().toDouble() / height
+                    if (cy >= 0.07) {
+                        val key = boxKey(line.text, box, width, height)
+                        currentVisible.add(key)
+                        if (chosenBox == null && !prevVisibleKeys.contains(key)) {
+                            chosenBox = box
+                        }
+                    }
                 }
             }
         }
-        return null
+
+        prevVisibleKeys = currentVisible
+        return chosenBox?.let { randomPointIn(it, width, height) }
+    }
+
+    private fun boxKey(raw: String, box: Rect, width: Int, height: Int): String {
+        val clean = raw.replace(" ", "").replace("\n", "")
+        val gx = ((box.centerX() * 20) / width).coerceIn(0, 20)
+        val gy = ((box.centerY() * 20) / height).coerceIn(0, 20)
+        return "$clean@$gx,$gy"
     }
 
     private fun matches(raw: String): Boolean {

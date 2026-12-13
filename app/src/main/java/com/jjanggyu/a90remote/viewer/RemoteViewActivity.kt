@@ -625,6 +625,9 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         var startX = 0f
         var startY = 0f
         var moved = false
+        (btnMenuToggle.parent as? View)?.addOnLayoutChangeListener { parent, _, _, _, _, _, _, _, _ ->
+            clampMenuToggle(parent)
+        }
         btnMenuToggle.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -661,6 +664,15 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
                 else -> false
             }
         }
+    }
+
+    private fun clampMenuToggle(parent: View) {
+        if (parent.width <= 0 || parent.height <= 0 || btnMenuToggle.width <= 0) return
+        val margin = dp(8).toFloat()
+        val maxX = (parent.width - btnMenuToggle.width - margin).coerceAtLeast(margin)
+        val maxY = (parent.height - btnMenuToggle.height - margin).coerceAtLeast(margin)
+        btnMenuToggle.x = btnMenuToggle.x.coerceIn(margin, maxX)
+        btnMenuToggle.y = btnMenuToggle.y.coerceIn(margin, maxY)
     }
 
     private fun updateStatus() {

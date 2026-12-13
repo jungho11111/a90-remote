@@ -32,7 +32,7 @@
         android:layout_height="38dp"
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="8dp"
-        android:alpha="0.72"
+        android:alpha="0.88"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
         android:focusable="true"
