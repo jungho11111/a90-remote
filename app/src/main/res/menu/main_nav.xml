@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_host"
+        android:icon="@drawable/ic_nav_host"
+        android:title="공기계" />
+    <item
+        android:id="@+id/nav_viewer"
+        android:icon="@drawable/ic_nav_viewer"
+        android:title="내 폰" />
+</menu>

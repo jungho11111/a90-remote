@@ -1,0 +1,117 @@
+package com.jjanggyu.a90remote
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.jjanggyu.a90remote.host.HostScreen
+import com.jjanggyu.a90remote.host.HostState
+import com.jjanggyu.a90remote.host.ScreenShareService
+import com.jjanggyu.a90remote.viewer.ViewerScreen
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var hostScreen: HostScreen
+    private lateinit var viewerScreen: ViewerScreen
+    private lateinit var hostView: View
+    private lateinit var viewerView: View
+
+    private val captureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            if (result.resultCode == RESULT_OK && data != null) {
+                ScreenShareService.start(this, result.resultCode, data)
+            } else {
+                Toast.makeText(this, R.string.toast_capture_denied, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    private val notificationLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // 알림을 거부해도 화면 공유 자체는 동작한다.
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        hostView = findViewById(R.id.hostScreen)
+        viewerView = findViewById(R.id.viewerScreen)
+
+        hostScreen = HostScreen(this, hostView) { requestScreenCapture() }
+        viewerScreen = ViewerScreen(this, viewerView)
+
+        val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
+        nav.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_host -> {
+                    showHost()
+                    true
+                }
+
+                R.id.nav_viewer -> {
+                    showViewer()
+                    true
+                }
+
+                else -> false
+            }
+        }
+
+        if (savedInstanceState == null) {
+            nav.selectedItemId = R.id.nav_host
+        }
+        showHost()
+    }
+
+    private fun showHost() {
+        hostView.visibility = View.VISIBLE
+        viewerView.visibility = View.GONE
+        hostScreen.refresh()
+    }
+
+    private fun showViewer() {
+        hostView.visibility = View.GONE
+        viewerView.visibility = View.VISIBLE
+        viewerScreen.refresh()
+    }
+
+    private fun requestScreenCapture() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        try {
+            captureLauncher.launch(manager.createScreenCaptureIntent())
+        } catch (t: Throwable) {
+            Toast.makeText(this, "화면 공유를 열지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        hostScreen.attach()
+    }
+
+    override fun onStop() {
+        hostScreen.detach()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hostScreen.refresh()
+        HostState.publish()
+    }
+}
