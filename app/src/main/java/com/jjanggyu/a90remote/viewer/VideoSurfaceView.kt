@@ -39,8 +39,25 @@ class VideoSurfaceView @JvmOverloads constructor(
     private var downTime = 0L
     private var lastMoveTime = 0L
     private var touchActive = false
+    private var streamStarted = false
+    private var downNormX = 0f
+    private var downNormY = 0f
     private var maxDistance = 0f
     private val touchSlop = resources.displayMetrics.density * 8f
+    private val pendingDown = Runnable {
+        if (touchActive && !streamStarted) {
+            streamStarted = true
+            gestureListener?.onTouchDown(downNormX, downNormY)
+        }
+    }
+
+    private fun startContinuousIfNeeded() {
+        if (!streamStarted && touchActive) {
+            removeCallbacks(pendingDown)
+            streamStarted = true
+            gestureListener?.onTouchDown(downNormX, downNormY)
+        }
+    }
 
     fun setVideoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
@@ -83,15 +100,19 @@ class VideoSurfaceView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                removeCallbacks(pendingDown)
                 downX = event.x
                 downY = event.y
                 downTime = event.eventTime
                 lastMoveTime = event.eventTime
                 maxDistance = 0f
+                streamStarted = false
                 val start = toNormalized(event.x, event.y)
                 touchActive = start != null
                 if (start != null) {
-                    gestureListener?.onTouchDown(start.first, start.second)
+                    downNormX = start.first
+                    downNormY = start.second
+                    postDelayed(pendingDown, TAP_HOLD_THRESHOLD_MS)
                 }
                 return true
             }
@@ -102,7 +123,10 @@ class VideoSurfaceView @JvmOverloads constructor(
                     (event.y - downY).toDouble()
                 ).toFloat()
                 if (distance > maxDistance) maxDistance = distance
-                if (touchActive && event.eventTime - lastMoveTime >= MOVE_INTERVAL_MS) {
+                if (touchActive && distance >= touchSlop) {
+                    startContinuousIfNeeded()
+                }
+                if (touchActive && streamStarted && event.eventTime - lastMoveTime >= MOVE_INTERVAL_MS) {
                     val pos = toNormalized(event.x, event.y)
                     if (pos != null) {
                         lastMoveTime = event.eventTime
@@ -113,27 +137,29 @@ class VideoSurfaceView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(pendingDown)
                 val pos = toNormalized(event.x, event.y) ?: toNormalized(downX, downY)
                 if (touchActive && pos != null) {
-                    gestureListener?.onTouchUp(pos.first, pos.second)
-                }
-                // 아주 짧게 톡 누른 것은 탭으로도 보낸다(살짝 흔들려도 클릭이 먹히게).
-                if (touchActive && maxDistance < touchSlop &&
-                    event.eventTime - downTime < 200L && pos != null
-                ) {
-                    gestureListener?.onTap(pos.first, pos.second)
+                    if (streamStarted) {
+                        gestureListener?.onTouchUp(pos.first, pos.second)
+                    } else {
+                        gestureListener?.onTap(pos.first, pos.second)
+                    }
                 }
                 touchActive = false
+                streamStarted = false
                 performClick()
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(pendingDown)
                 val pos = toNormalized(event.x, event.y) ?: toNormalized(downX, downY)
-                if (touchActive && pos != null) {
+                if (touchActive && streamStarted && pos != null) {
                     gestureListener?.onTouchUp(pos.first, pos.second)
                 }
                 touchActive = false
+                streamStarted = false
                 return true
             }
         }
@@ -148,5 +174,7 @@ class VideoSurfaceView @JvmOverloads constructor(
     companion object {
         /** 20ms마다 이동을 보내 60fps 화면과 리듬을 맞춘다. */
         private const val MOVE_INTERVAL_MS = 20L
+        /** 110ms 안에 떼면 깔끔한 단발 탭(onTap)으로 처리해 0.1초 터치도 즉시 먹히게 한다. */
+        private const val TAP_HOLD_THRESHOLD_MS = 110L
     }
 }

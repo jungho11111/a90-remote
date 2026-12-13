@@ -122,7 +122,7 @@ class RemoteAccessibilityService : AccessibilityService() {
                 activeStroke = null
             }
             val path = Path().apply { moveTo(x, y) }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, 40L, true)
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 16L, true)
             activeStroke = stroke
             lastStrokeX = x
             lastStrokeY = y

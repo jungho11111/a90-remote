@@ -79,6 +79,7 @@
     <string name="remote_btn_quality_720">720p</string>
     <string name="remote_btn_quality_540">540p</string>
     <string name="remote_btn_disconnect">✕</string>
+    <string name="remote_btn_disconnect_label">✕ 닫기</string>
     <string name="remote_accessibility_off">공기계에서 접근성(A90 Remote Control)이 꺼져 있어요</string>
     <string name="remote_no_devices">저장된 기기가 없어요</string>
     <string name="remote_sync_off">동기화 OFF</string>
