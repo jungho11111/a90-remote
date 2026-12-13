@@ -113,6 +113,8 @@ class ScreenShareService : Service(), RemoteServer.Listener {
                 }
                 // 안드로이드 14+ : getMediaProjection 호출 전에 포그라운드 서비스가 먼저여야 한다.
                 startForegroundCompat()
+                // 두 번 눌러 중복 시작한 경우 이전 세션을 먼저 정리한다.
+                teardownSession()
                 startSession(resultCode, data)
             }
 
@@ -142,6 +144,8 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         try {
             mediaProjection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
+                    // 이미 새 세션으로 바뀐 뒤라면 무시한다.
+                    if (projection !== mediaProjection) return
                     if (!destroying) mainHandler.post { stopSelf() }
                 }
             }, mainHandler)
@@ -252,17 +256,7 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         destroying = true
         mainHandler.removeCallbacks(fpsTicker)
 
-        capture?.stop()
-        capture = null
-
-        server?.stop()
-        server = null
-
-        try {
-            projection?.stop()
-        } catch (_: Throwable) {
-        }
-        projection = null
+        teardownSession()
 
         HostState.streaming = false
         HostState.clients = 0
@@ -276,6 +270,27 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         } catch (_: Throwable) {
         }
         super.onDestroy()
+    }
+
+    /**
+     * 캡처·서버·MediaProjection을 모두 내린다. 필드에서 먼저 떼어내야
+     * MediaProjection.onStop 콜백이 서비스를 스스로 종료하지 않는다.
+     */
+    private fun teardownSession() {
+        val screenCapture = capture
+        capture = null
+        screenCapture?.stop()
+
+        val remoteServer = server
+        server = null
+        remoteServer?.stop()
+
+        val mediaProjection = projection
+        projection = null
+        try {
+            mediaProjection?.stop()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun createChannel() {
