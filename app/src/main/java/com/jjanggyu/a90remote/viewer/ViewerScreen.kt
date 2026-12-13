@@ -61,13 +61,12 @@ class ViewerScreen(
 
     private var gridMode = false
     private var polling = false
-    private var probeCursor = 0
     private var thumbCursor = 0
 
     private val probeTicker = object : Runnable {
         override fun run() {
             if (!polling) return
-            probeBatch(PROBE_PER_TICK)
+            probeAll()
             ui.postDelayed(this, PROBE_INTERVAL_MS)
         }
     }
@@ -101,13 +100,12 @@ class ViewerScreen(
         renderList()
         onVisible()
         // 처음 보일 때는 한 번에 다 확인한다(4개 스레드·400ms라 20대도 2~3초).
-        probeBatch(devices.size)
+        probeAll()
     }
 
     fun onVisible() {
         if (polling) return
         polling = true
-        probeCursor = 0
         ui.removeCallbacks(probeTicker)
         ui.removeCallbacks(thumbTicker)
         ui.postDelayed(probeTicker, PROBE_INTERVAL_MS)
@@ -129,7 +127,7 @@ class ViewerScreen(
         )
         renderList()
         if (enabled) {
-            probeBatch(devices.size)
+            probeAll()
             thumbBatch(THUMB_PER_TICK)
         }
     }
@@ -149,21 +147,17 @@ class ViewerScreen(
 
     // ------------------------------------------------------------ 온라인 확인
 
-    private fun probeBatch(count: Int) {
-        if (devices.isEmpty() || count <= 0) return
-        val size = devices.size
-        repeat(minOf(count, size)) {
-            val device = devices[probeCursor % size]
-            probeCursor = (probeCursor + 1) % size
+    /** 저장한 기기 전부를 400ms짜리 TCP 접속으로 확인한다(4초마다). */
+    private fun probeAll() {
+        if (devices.isEmpty()) return
+        for (device in devices) {
             DeviceProbe.probe(device.host, device.port) { online ->
                 ui.post {
                     if (device.online != online) {
                         device.online = online
-                        notifyDevice(device)
                         if (!online) dropThumb(device)
-                    } else {
-                        notifyDevice(device)
                     }
+                    notifyDevice(device)
                 }
             }
         }
@@ -173,7 +167,7 @@ class ViewerScreen(
 
     private fun thumbBatch(count: Int) {
         if (devices.isEmpty() || count <= 0) return
-        if (DeviceProbe.pending >= MAX_PENDING) return
+        if (DeviceProbe.thumbnailPending >= MAX_PENDING) return
         val size = devices.size
         var launched = 0
         var attempts = 0
@@ -358,7 +352,7 @@ class ViewerScreen(
                 if (added > 0) {
                     store.save(devices)
                     renderList()
-                    probeBatch(devices.size)
+                    probeAll()
                     Toast.makeText(
                         activity,
                         activity.getString(R.string.bulk_added, added),
@@ -488,11 +482,10 @@ class ViewerScreen(
     }
 
     companion object {
-        private const val PROBE_INTERVAL_MS = 2000L
-        private const val PROBE_PER_TICK = 2
+        private const val PROBE_INTERVAL_MS = 4000L
         private const val THUMB_INTERVAL_MS = 3000L
         private const val THUMB_PER_TICK = 3
-        private const val MAX_PENDING = 8
+        private const val MAX_PENDING = 4
 
         private val SPLIT_REGEX = Regex("[,;\\s]+")
         private val IPV4_REGEX = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")

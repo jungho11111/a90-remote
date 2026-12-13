@@ -30,19 +30,23 @@ object DeviceProbe {
     private const val CONNECT_TIMEOUT_MS = 1500L
     private const val SNAPSHOT_TIMEOUT_MS = 2500L
 
-    private val pool = Executors.newFixedThreadPool(4) { runnable ->
+    /** 온라인 확인은 짧고 잦으므로 썸네일과 스레드를 나눈다(서로 밀리지 않게). */
+    private val probePool = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "a90-probe").apply { isDaemon = true }
     }
 
-    private val inFlight = AtomicInteger(0)
+    private val thumbPool = Executors.newFixedThreadPool(3) { runnable ->
+        Thread(runnable, "a90-thumb").apply { isDaemon = true }
+    }
 
-    /** 지금 처리 중인 작업 수(너무 많이 쌓이지 않게 화면에서 확인한다) */
-    val pending: Int
-        get() = inFlight.get()
+    private val thumbsInFlight = AtomicInteger(0)
+
+    /** 처리 중인 썸네일 요청 수(너무 많이 쌓이지 않게 화면에서 확인한다) */
+    val thumbnailPending: Int
+        get() = thumbsInFlight.get()
 
     fun probe(host: String, port: Int, timeoutMs: Int = 400, callback: (Boolean) -> Unit) {
-        inFlight.incrementAndGet()
-        pool.execute {
+        probePool.execute {
             var socket: Socket? = null
             val online = try {
                 socket = Socket()
@@ -55,7 +59,6 @@ object DeviceProbe {
                     socket?.close()
                 } catch (_: Throwable) {
                 }
-                inFlight.decrementAndGet()
             }
             try {
                 callback(online)
@@ -65,8 +68,8 @@ object DeviceProbe {
     }
 
     fun fetchThumbnail(host: String, port: Int, pin: String, callback: (Bitmap?) -> Unit) {
-        inFlight.incrementAndGet()
-        pool.execute {
+        thumbsInFlight.incrementAndGet()
+        thumbPool.execute {
             var client: WebSocketClient? = null
             var bitmap: Bitmap? = null
             try {
@@ -118,7 +121,7 @@ object DeviceProbe {
             } catch (t: Throwable) {
                 Log.i(TAG, "thumbnail failed: ${t.javaClass.simpleName}")
             } finally {
-                inFlight.decrementAndGet()
+                thumbsInFlight.decrementAndGet()
                 try {
                     client?.close()
                 } catch (_: Throwable) {
