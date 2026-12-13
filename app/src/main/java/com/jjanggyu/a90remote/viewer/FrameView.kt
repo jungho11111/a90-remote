@@ -24,6 +24,9 @@ class FrameView @JvmOverloads constructor(
     interface GestureListener {
         fun onTap(nx: Float, ny: Float)
         fun onSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long)
+        fun onTouchDown(nx: Float, ny: Float)
+        fun onTouchMove(nx: Float, ny: Float)
+        fun onTouchUp(nx: Float, ny: Float)
     }
 
     var gestureListener: GestureListener? = null
@@ -36,6 +39,8 @@ class FrameView @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var downTime = 0L
+    private var lastMoveTime = 0L
+    private var touchActive = false
     private var maxDistance = 0f
     private val touchSlop = resources.displayMetrics.density * 8f
 
@@ -100,7 +105,13 @@ class FrameView @JvmOverloads constructor(
                 downX = event.x
                 downY = event.y
                 downTime = event.eventTime
+                lastMoveTime = event.eventTime
                 maxDistance = 0f
+                val start = toNormalized(event.x, event.y)
+                touchActive = start != null
+                if (start != null) {
+                    gestureListener?.onTouchDown(start.first, start.second)
+                }
                 return true
             }
 
@@ -110,32 +121,34 @@ class FrameView @JvmOverloads constructor(
                     (event.y - downY).toDouble()
                 ).toFloat()
                 if (distance > maxDistance) maxDistance = distance
+                if (touchActive && event.eventTime - lastMoveTime >= 35L) {
+                    val pos = toNormalized(event.x, event.y)
+                    if (pos != null) {
+                        lastMoveTime = event.eventTime
+                        gestureListener?.onTouchMove(pos.first, pos.second)
+                    }
+                }
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
-                val listener = gestureListener
-                val start = toNormalized(downX, downY)
-                val end = toNormalized(event.x, event.y)
-                if (listener != null && start != null && end != null) {
-                    if (maxDistance < touchSlop) {
-                        listener.onTap(start.first, start.second)
-                    } else {
-                        val duration = (event.eventTime - downTime).coerceIn(60L, 1500L)
-                        listener.onSwipe(
-                            start.first,
-                            start.second,
-                            end.first,
-                            end.second,
-                            duration
-                        )
-                    }
+                val pos = toNormalized(event.x, event.y) ?: toNormalized(downX, downY)
+                if (touchActive && pos != null) {
+                    gestureListener?.onTouchUp(pos.first, pos.second)
                 }
+                touchActive = false
                 performClick()
                 return true
             }
 
-            MotionEvent.ACTION_CANCEL -> return true
+            MotionEvent.ACTION_CANCEL -> {
+                val pos = toNormalized(event.x, event.y) ?: toNormalized(downX, downY)
+                if (touchActive && pos != null) {
+                    gestureListener?.onTouchUp(pos.first, pos.second)
+                }
+                touchActive = false
+                return true
+            }
         }
         return true
     }

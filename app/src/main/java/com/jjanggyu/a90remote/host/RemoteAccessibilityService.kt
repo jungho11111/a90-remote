@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.DisplayMetrics
@@ -75,7 +77,85 @@ class RemoteAccessibilityService : AccessibilityService() {
         // 화면 내용은 보지 않는다.
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeStroke: GestureDescription.StrokeDescription? = null
+    private var lastStrokeX = 0f
+    private var lastStrokeY = 0f
+
     override fun onInterrupt() {
+    }
+
+    fun touchDown(nx: Double, ny: Double) {
+        mainHandler.post {
+            val (width, height) = screenSize()
+            if (width <= 0 || height <= 0) return@post
+            val x = (nx.coerceIn(0.0, 1.0) * (width - 1)).toFloat()
+            val y = (ny.coerceIn(0.0, 1.0) * (height - 1)).toFloat()
+            activeStroke?.let { prev ->
+                try {
+                    val endPath = Path().apply {
+                        moveTo(lastStrokeX, lastStrokeY)
+                        lineTo(lastStrokeX, lastStrokeY)
+                    }
+                    dispatchSafely(
+                        GestureDescription.Builder()
+                            .addStroke(prev.continueStroke(endPath, 0L, 10L, false))
+                            .build()
+                    )
+                } catch (_: Throwable) {
+                }
+                activeStroke = null
+            }
+            val path = Path().apply { moveTo(x, y) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 40L, true)
+            activeStroke = stroke
+            lastStrokeX = x
+            lastStrokeY = y
+            dispatchSafely(GestureDescription.Builder().addStroke(stroke).build())
+        }
+    }
+
+    fun touchMove(nx: Double, ny: Double) {
+        mainHandler.post {
+            val prev = activeStroke ?: return@post
+            val (width, height) = screenSize()
+            if (width <= 0 || height <= 0) return@post
+            val x = (nx.coerceIn(0.0, 1.0) * (width - 1)).toFloat()
+            val y = (ny.coerceIn(0.0, 1.0) * (height - 1)).toFloat()
+            val path = Path().apply {
+                moveTo(lastStrokeX, lastStrokeY)
+                lineTo(x, y)
+            }
+            try {
+                val next = prev.continueStroke(path, 0L, 35L, true)
+                activeStroke = next
+                lastStrokeX = x
+                lastStrokeY = y
+                dispatchSafely(GestureDescription.Builder().addStroke(next).build())
+            } catch (_: Throwable) {
+                activeStroke = null
+            }
+        }
+    }
+
+    fun touchUp(nx: Double, ny: Double) {
+        mainHandler.post {
+            val prev = activeStroke ?: return@post
+            activeStroke = null
+            val (width, height) = screenSize()
+            if (width <= 0 || height <= 0) return@post
+            val x = (nx.coerceIn(0.0, 1.0) * (width - 1)).toFloat()
+            val y = (ny.coerceIn(0.0, 1.0) * (height - 1)).toFloat()
+            val path = Path().apply {
+                moveTo(lastStrokeX, lastStrokeY)
+                lineTo(x, y)
+            }
+            try {
+                val end = prev.continueStroke(path, 0L, 20L, false)
+                dispatchSafely(GestureDescription.Builder().addStroke(end).build())
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun tap(nx: Double, ny: Double) {

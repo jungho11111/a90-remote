@@ -386,6 +386,18 @@ class RemoteViewActivity : AppCompatActivity(), FrameView.GestureListener {
         )
     }
 
+    override fun onTouchDown(nx: Float, ny: Float) {
+        client?.send("""{"type":"touch_down","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
+    }
+
+    override fun onTouchMove(nx: Float, ny: Float) {
+        client?.send("""{"type":"touch_move","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
+    }
+
+    override fun onTouchUp(nx: Float, ny: Float) {
+        client?.send("""{"type":"touch_up","x":${nx.toDouble()},"y":${ny.toDouble()}}""")
+    }
+
     override fun onDestroy() {
         finished = true
         ui.removeCallbacksAndMessages(null)

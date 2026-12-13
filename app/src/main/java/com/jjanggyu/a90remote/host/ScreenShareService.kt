@@ -224,6 +224,25 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         service.swipe(x1, y1, x2, y2, durationMs)
     }
 
+    override fun onTouchDown(x: Double, y: Double) {
+        val service = RemoteAccessibilityService.instance
+        if (service == null) {
+            reportAccessibilityOff()
+            return
+        }
+        service.touchDown(x, y)
+    }
+
+    override fun onTouchMove(x: Double, y: Double) {
+        val service = RemoteAccessibilityService.instance ?: return
+        service.touchMove(x, y)
+    }
+
+    override fun onTouchUp(x: Double, y: Double) {
+        val service = RemoteAccessibilityService.instance ?: return
+        service.touchUp(x, y)
+    }
+
     override fun onAction(name: String) {
         val service = RemoteAccessibilityService.instance
         if (service == null) {

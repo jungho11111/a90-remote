@@ -27,6 +27,9 @@ class RemoteServer(
         fun onClientCountChanged(count: Int)
         fun onTap(x: Double, y: Double)
         fun onSwipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMs: Long)
+        fun onTouchDown(x: Double, y: Double)
+        fun onTouchMove(x: Double, y: Double)
+        fun onTouchUp(x: Double, y: Double)
         fun onAction(name: String)
         fun onQualityRequest(longSide: Int)
         fun onServerError(message: String)
@@ -186,6 +189,21 @@ class RemoteServer(
                     json.optDouble("y2", 0.2),
                     json.optLong("ms", 300L)
                 )
+            }
+
+            "touch_down" -> {
+                if (!authorized.contains(conn)) return
+                listener.onTouchDown(json.optDouble("x", 0.5), json.optDouble("y", 0.5))
+            }
+
+            "touch_move" -> {
+                if (!authorized.contains(conn)) return
+                listener.onTouchMove(json.optDouble("x", 0.5), json.optDouble("y", 0.5))
+            }
+
+            "touch_up" -> {
+                if (!authorized.contains(conn)) return
+                listener.onTouchUp(json.optDouble("x", 0.5), json.optDouble("y", 0.5))
             }
 
             "action" -> {
