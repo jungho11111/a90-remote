@@ -253,14 +253,9 @@ class ViewerScreen(
         val now = SystemClock.elapsedRealtime()
         var changed = false
         for (device in devices) {
-            val stale = when (device.online) {
-                false -> true
-                null -> false
-                else -> {
-                    val since = thumbChangedAt[device.id] ?: 0L
-                    since > 0L && now - since >= FROZEN_MS
-                }
-            }
+            // 오직 실제 오프라인(연결 끊김)일 때만 빨간 경고 표시.
+            // 온라인 상태에서 화면이 가만히 있는 것(홈 화면·대기 등)은 멈춤 경고를 띄우지 않는다.
+            val stale = (device.online == false)
             val had = stuckIds.contains(device.id)
             if (stale != had) {
                 if (stale) stuckIds.add(device.id) else stuckIds.remove(device.id)

@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "3.1",
-  "notes": "• 송출 중 화면 자동 꺼짐 방지 (S22 U 등 안드로이드 14+ 대응)\n• 인앱 자동 업데이트 기능 추가",
+  "versionCode": 5,
+  "versionName": "3.2",
+  "notes": "• 바둑판 화면에서 정상 온라인 기기에 뜨던 '멈춤' 빨간 경고 제거 (진짜 끊긴 기기만 빨간 표시)\n• 오프라인 글씨 가독성 개선",
   "apkUrl": "https://raw.githubusercontent.com/jungho11111/a90-remote/main/A90Remote.apk"
 }

@@ -46,16 +46,14 @@ class DeviceGridAdapter(
         holder.address.text = device.addressLabel
         StatusDot.draw(holder.dot, device.online)
 
-        // 꺼졌거나 화면이 멈춘 기기는 빨간 테두리 + 배지
-        val alerted = stuckIds.contains(device.id)
+        // 오직 실제 오프라인(연결 끊김)일 때만 빨간 테두리 + 배지
+        val alerted = (device.online == false)
         holder.itemView.setBackgroundResource(
             if (alerted) R.drawable.bg_grid_alert else R.drawable.bg_grid_card
         )
         if (alerted) {
             holder.badge.visibility = View.VISIBLE
-            holder.badge.text = holder.itemView.context.getString(
-                if (device.online == false) R.string.viewer_grid_lost else R.string.viewer_grid_stuck
-            )
+            holder.badge.text = holder.itemView.context.getString(R.string.viewer_grid_lost)
         } else {
             holder.badge.visibility = View.GONE
         }
@@ -69,9 +67,12 @@ class DeviceGridAdapter(
             holder.thumb.setImageDrawable(null)
             holder.thumb.visibility = View.INVISIBLE
             holder.thumbEmpty.visibility = View.VISIBLE
-            holder.thumbEmpty.text = when (device.online) {
-                false -> holder.itemView.context.getString(R.string.viewer_grid_offline)
-                else -> holder.itemView.context.getString(R.string.viewer_grid_no_thumb)
+            if (device.online == false) {
+                holder.thumbEmpty.text = holder.itemView.context.getString(R.string.viewer_grid_offline)
+                holder.thumbEmpty.setTextColor(0xFFB91C1C.toInt())
+            } else {
+                holder.thumbEmpty.text = holder.itemView.context.getString(R.string.viewer_grid_no_thumb)
+                holder.thumbEmpty.setTextColor(0xFF64748B.toInt())
             }
         }
         holder.itemView.setOnClickListener { onClick(device) }
