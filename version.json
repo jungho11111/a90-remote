@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "3.2",
-  "notes": "• 바둑판 화면에서 정상 온라인 기기에 뜨던 '멈춤' 빨간 경고 제거 (진짜 끊긴 기기만 빨간 표시)\n• 오프라인 글씨 가독성 개선",
+  "versionCode": 6,
+  "versionName": "3.3",
+  "notes": "• LTE·Tailscale 외부망에서 0.4초 지연으로 멀쩡한 기기가 오프라인/끊김으로 뜨던 버그 수정 (2초 타임아웃 + 연속 2회 실패 시 오프라인)",
   "apkUrl": "https://raw.githubusercontent.com/jungho11111/a90-remote/main/A90Remote.apk"
 }

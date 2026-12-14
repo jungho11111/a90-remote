@@ -67,6 +67,7 @@ class ViewerScreen(
     private val btnBulk: MaterialButton = root.findViewById(R.id.btnBulk)
 
     private val ui = Handler(Looper.getMainLooper())
+    private val probeFailCounts = HashMap<String, Int>()
 
     private var gridMode = false
     private var polling = false
@@ -168,25 +169,34 @@ class ViewerScreen(
 
     // ------------------------------------------------------------ 온라인 확인
 
-    /** 저장한 기기 전부를 400ms짜리 TCP 접속으로 확인한다(4초마다). */
+    /** 저장한 기기 전부를 2초 타임아웃 TCP 접속으로 확인하고 연속 2회 실패 시에만 오프라인 처리한다. */
     private fun probeAll() {
         if (devices.isEmpty()) return
         for (device in devices) {
-            DeviceProbe.probe(device.host, device.port) { online ->
+            DeviceProbe.probe(device.host, device.port, 2000) { online ->
                 ui.post {
-                    if (device.online != online) {
-                        val wasOffline = device.online == false
-                        device.online = online
-                        if (!online) {
+                    if (online) {
+                        probeFailCounts[device.id] = 0
+                        if (device.online != true) {
+                            val wasOffline = device.online == false
+                            device.online = true
+                            if (wasOffline) {
+                                thumbSignatures.remove(device.id)
+                                thumbChangedAt.remove(device.id)
+                            }
+                            notifyDevice(device)
+                            refreshAlerts()
+                        }
+                    } else {
+                        val fails = (probeFailCounts[device.id] ?: 0) + 1
+                        probeFailCounts[device.id] = fails
+                        if (fails >= 2 && device.online != false) {
+                            device.online = false
                             dropThumb(device)
-                        } else if (wasOffline) {
-                            // 다시 살아났으면 "멈춤" 판정을 처음부터 다시 센다.
-                            thumbSignatures.remove(device.id)
-                            thumbChangedAt.remove(device.id)
+                            notifyDevice(device)
+                            refreshAlerts()
                         }
                     }
-                    notifyDevice(device)
-                    refreshAlerts()
                 }
             }
         }

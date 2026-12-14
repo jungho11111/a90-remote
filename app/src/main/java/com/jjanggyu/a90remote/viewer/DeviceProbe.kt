@@ -31,11 +31,11 @@ object DeviceProbe {
     private const val SNAPSHOT_TIMEOUT_MS = 2500L
 
     /** 온라인 확인은 짧고 잦으므로 썸네일과 스레드를 나눈다(서로 밀리지 않게). */
-    private val probePool = Executors.newFixedThreadPool(4) { runnable ->
+    private val probePool = Executors.newFixedThreadPool(8) { runnable ->
         Thread(runnable, "a90-probe").apply { isDaemon = true }
     }
 
-    private val thumbPool = Executors.newFixedThreadPool(3) { runnable ->
+    private val thumbPool = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "a90-thumb").apply { isDaemon = true }
     }
 
@@ -45,7 +45,7 @@ object DeviceProbe {
     val thumbnailPending: Int
         get() = thumbsInFlight.get()
 
-    fun probe(host: String, port: Int, timeoutMs: Int = 400, callback: (Boolean) -> Unit) {
+    fun probe(host: String, port: Int, timeoutMs: Int = 2000, callback: (Boolean) -> Unit) {
         probePool.execute {
             var socket: Socket? = null
             val online = try {
