@@ -87,6 +87,9 @@ class ScreenShareService : Service(), RemoteServer.Listener {
     /** 화면이 꺼져 있으면 접속 순간 잠깐 켜서 화면이 실제로 흐르게 한다. */
     private var wakeLock: PowerManager.WakeLock? = null
 
+    /** 송출 중 화면 자동 꺼짐 방지용 WakeLock (S22 U 등 안드로이드 14+에서 화면 꺼짐 시 송출 중단 방지). */
+    private var streamingWakeLock: PowerManager.WakeLock? = null
+
     private val fpsTicker = object : Runnable {
         override fun run() {
             capture?.let { HostState.fps = it.fps }
@@ -185,6 +188,7 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         HostState.fps = 0
         HostState.error = null
         HostState.publish()
+        acquireStreamingWakeLock()
 
         val newCapture = ScreenCapture(
             context = this,
@@ -389,6 +393,32 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         }
     }
 
+    private fun acquireStreamingWakeLock() {
+        try {
+            releaseStreamingWakeLock()
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            @Suppress("DEPRECATION")
+            val lock = power.newWakeLock(
+                PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "A90Remote:streaming"
+            )
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            streamingWakeLock = lock
+        } catch (t: Throwable) {
+            Log.w(TAG, "streaming wake lock failed", t)
+        }
+    }
+
+    private fun releaseStreamingWakeLock() {
+        try {
+            val lock = streamingWakeLock
+            streamingWakeLock = null
+            if (lock != null && lock.isHeld) lock.release()
+        } catch (_: Throwable) {
+        }
+    }
+
     override fun onDestroy() {
         destroying = true
         mainHandler.removeCallbacks(fpsTicker)
@@ -429,6 +459,7 @@ class ScreenShareService : Service(), RemoteServer.Listener {
      * MediaProjection.onStop 콜백이 서비스를 스스로 종료하지 않는다.
      */
     private fun teardownSession() {
+        releaseStreamingWakeLock()
         val screenCapture = capture
         capture = null
         screenCapture?.stop()

@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
             nav.selectedItemId = R.id.nav_host
         }
         showHost()
+        UpdateChecker.checkOnLaunch(this)
     }
 
     private fun showHost() {
