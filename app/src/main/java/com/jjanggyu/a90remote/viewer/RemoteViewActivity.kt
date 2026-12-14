@@ -53,6 +53,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
     private lateinit var btnQuality: TextView
     private lateinit var btnSync: TextView
     private lateinit var btnTools: TextView
+    private lateinit var menuContainer: DraggableMenuLayout
     private lateinit var remoteToolbar: View
     private lateinit var btnMenuToggle: TextView
     private var menuExpanded = false
@@ -145,6 +146,7 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         btnQuality = findViewById(R.id.btnQuality)
         btnSync = findViewById(R.id.btnSync)
         btnTools = findViewById(R.id.btnTools)
+        menuContainer = findViewById(R.id.menuContainer)
         remoteToolbar = findViewById(R.id.remoteToolbar)
         btnMenuToggle = findViewById(R.id.btnMenuToggle)
         ocrEnabled = ToolPrefs.isOcrEnabled(this)
@@ -618,61 +620,19 @@ class RemoteViewActivity : AppCompatActivity(), VideoSurfaceView.GestureListener
         updateStatus()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun setupMenuToggle() {
-        var downRawX = 0f
-        var downRawY = 0f
-        var startX = 0f
-        var startY = 0f
-        var moved = false
-        (btnMenuToggle.parent as? View)?.addOnLayoutChangeListener { parent, _, _, _, _, _, _, _, _ ->
-            clampMenuToggle(parent)
+        val clamp = { menuContainer.clampInsideParent() }
+        (menuContainer.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            clamp()
         }
-        btnMenuToggle.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    startX = v.x
-                    startY = v.y
-                    moved = false
-                    true
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downRawX
-                    val dy = event.rawY - downRawY
-                    if (dx * dx + dy * dy > 144f) moved = true
-                    if (moved) {
-                        val parent = v.parent as? View
-                        val maxX = ((parent?.width ?: v.width) - v.width).toFloat().coerceAtLeast(0f)
-                        val maxY = ((parent?.height ?: v.height) - v.height).toFloat().coerceAtLeast(0f)
-                        v.x = (startX + dx).coerceIn(0f, maxX)
-                        v.y = (startY + dy).coerceIn(0f, maxY)
-                    }
-                    true
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        menuExpanded = !menuExpanded
-                        updateStatus()
-                    }
-                    true
-                }
-
-                else -> false
-            }
+        menuContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            clamp()
         }
-    }
-
-    private fun clampMenuToggle(parent: View) {
-        if (parent.width <= 0 || parent.height <= 0 || btnMenuToggle.width <= 0) return
-        val margin = 8f * resources.displayMetrics.density
-        val maxX = ((parent.width - btnMenuToggle.width).toFloat() - margin).coerceAtLeast(margin)
-        val maxY = ((parent.height - btnMenuToggle.height).toFloat() - margin).coerceAtLeast(margin)
-        btnMenuToggle.x = btnMenuToggle.x.coerceIn(margin, maxX)
-        btnMenuToggle.y = btnMenuToggle.y.coerceIn(margin, maxY)
+        btnMenuToggle.setOnClickListener {
+            menuExpanded = !menuExpanded
+            updateStatus()
+            menuContainer.post { clamp() }
+        }
     }
 
     private fun updateStatus() {
