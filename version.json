@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "3.4",
-  "notes": "• 원격 화면 메뉴바를 드래그해 옮기면 SurfaceView에 가려져 사라지던 버그 수정 (LayoutParams 마진 이동 + elevation 적용)",
+  "versionCode": 8,
+  "versionName": "3.5",
+  "notes": "• 바둑판 보기가 4열 고정 — 20대를 5줄로 한눈에\n• 4열에 맞춰 카드 여백·글씨·경고 표시를 줄여 이름(1번·2층1)과 ⚠️ 끊김이 잘리지 않게 정리",
   "apkUrl": "https://raw.githubusercontent.com/jungho11111/a90-remote/main/A90Remote.apk"
 }

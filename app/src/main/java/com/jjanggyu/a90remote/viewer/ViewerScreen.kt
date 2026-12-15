@@ -27,7 +27,7 @@ import java.util.UUID
  * 내 폰(보기) 탭 화면.
  *
  * - 목록 보기: 저장한 기기 + 온라인/오프라인 점(4초 간격 확인)
- * - 바둑판 보기: 20대를 2열 카드로 한눈에 + 3초마다 갱신되는 실시간 썸네일
+ * - 바둑판 보기: 20대를 4열 카드로 한눈에 + 3초마다 갱신되는 실시간 썸네일
  * - 일괄 등록/복사: "1번 100.64.0.1" 같은 줄을 여러 개 붙여넣어 한 번에 등록
  */
 class ViewerScreen(
@@ -101,7 +101,8 @@ class ViewerScreen(
     init {
         recycler.layoutManager = LinearLayoutManager(activity)
         recycler.adapter = listAdapter
-        gridRecycler.layoutManager = GridLayoutManager(activity, 2)
+        // 3.5: 기본 4열 고정(토글 없음) — 20대를 5줄로 한눈에 본다.
+        gridRecycler.layoutManager = GridLayoutManager(activity, GRID_COLUMNS)
         gridRecycler.adapter = gridAdapter
 
         btnAdd.setOnClickListener { showEditDialog(null) }
@@ -592,6 +593,9 @@ class ViewerScreen(
     }
 
     companion object {
+        /** 바둑판 한 줄에 보여 줄 기기 수(4열 고정) */
+        const val GRID_COLUMNS = 4
+
         private const val PROBE_INTERVAL_MS = 4000L
         private const val THUMB_INTERVAL_MS = 3000L
         private const val THUMB_PER_TICK = 3
