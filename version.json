@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "3.6",
-  "notes": "• 갤럭시 S22 울트라 등 안드로이드 14에서 송출 중 화면이 자동으로 꺼지던 문제 수정 — 1×1 투명 유지 창(FLAG_KEEP_SCREEN_ON) + 절전 잠금 보강\n• 화면 공유를 처음 시작할 때 ‘다른 앱 위에 표시’ 권한을 한 번만 안내(허용하면 송출 중 화면이 꺼지지 않음)",
+  "versionCode": 10,
+  "versionName": "3.7",
+  "notes": "• 갤럭시 S22 울트라 등 안드로이드 14에서 ‘다른 앱 위에 표시’를 허용해도 홈 화면에 가만히 두면 화면이 꺼지던 문제 수정 — 화면 유지 창을 2×2·반투명(alpha 0.05, 실제 픽셀)으로 바꿔 시스템이 보이는 창으로 인식하게 하고 keepScreenOn을 추가\n• 송출 중 화면 잠금을 SCREEN_BRIGHT_WAKE_LOCK + ACQUIRE_CAUSES_WAKEUP + ON_AFTER_RELEASE로 강화(앱 종료 시 OS가 자동 해제)\n• 접근성(A90 Remote Control)이 켜져 있으면 TYPE_ACCESSIBILITY_OVERLAY 창으로 한 번 더 방어",
   "apkUrl": "https://raw.githubusercontent.com/jungho11111/a90-remote/main/A90Remote.apk"
 }

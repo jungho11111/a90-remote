@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.graphics.Path
 import android.os.Build
 import android.os.Handler
@@ -17,6 +18,8 @@ import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import java.io.ByteArrayOutputStream
@@ -64,6 +67,20 @@ class RemoteAccessibilityService : AccessibilityService() {
             } catch (_: Throwable) {
             }
         }
+
+        /**
+         * 접근성 서비스가 연결돼 있으면 TYPE_ACCESSIBILITY_OVERLAY 창으로 화면 유지 창을 붙인다.
+         * 접근성 토큰으로 붙는 신뢰 창이라 SYSTEM_ALERT_WINDOW 권한 없이도 되고,
+         * 원UI 6+에서도 "보이는 창"으로 인정돼 FLAG_KEEP_SCREEN_ON이 무시되지 않는다.
+         */
+        fun attachKeepScreenOverlayViaAccessibility(): Boolean {
+            val service = instance ?: return false
+            return service.attachKeepScreenOverlay()
+        }
+
+        fun detachKeepScreenOverlayViaAccessibility() {
+            instance?.removeKeepScreenOverlay()
+        }
     }
 
     override fun onServiceConnected() {
@@ -73,15 +90,68 @@ class RemoteAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        removeKeepScreenOverlay()
         if (instance === this) instance = null
         HostState.publish()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        removeKeepScreenOverlay()
         if (instance === this) instance = null
         HostState.publish()
         super.onDestroy()
+    }
+
+    /** TYPE_ACCESSIBILITY_OVERLAY 화면 유지 창(2×2, alpha 0.05). 접근성 서비스가 살아 있을 때만 붙는다. */
+    private var keepScreenView: View? = null
+
+    private fun attachKeepScreenOverlay(): Boolean {
+        val existing = keepScreenView
+        if (existing != null && existing.isAttachedToWindow) return true
+        if (existing != null) keepScreenView = null
+        return try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val view = View(this)
+            // 완전 투명(alpha=0)이면 시스템이 "안 보이는 창"으로 보고 KEEP_SCREEN_ON을 무시하므로
+            // 육안으론 안 보이는 정도의 실제 픽셀을 그린다.
+            view.setBackgroundColor(android.graphics.Color.argb(13, 0, 0, 0))
+            view.keepScreenOn = true
+            val params = WindowManager.LayoutParams(
+                2,
+                2,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 0
+                y = 0
+                alpha = 0.05f
+            }
+            wm.addView(view, params)
+            keepScreenView = view
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "a11y keep-screen overlay add failed", t)
+            keepScreenView = null
+            false
+        }
+    }
+
+    private fun removeKeepScreenOverlay() {
+        val view = keepScreenView
+        keepScreenView = null
+        if (view == null) return
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            wm.removeViewImmediate(view)
+        } catch (t: Throwable) {
+            Log.w(TAG, "a11y keep-screen overlay remove failed", t)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

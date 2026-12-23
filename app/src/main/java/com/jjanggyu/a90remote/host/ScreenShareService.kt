@@ -100,8 +100,9 @@ class ScreenShareService : Service(), RemoteServer.Listener {
 
     /**
      * 화면 자동 꺼짐 방지의 1차 수단.
-     * 1×1 완전 투명한 TYPE_APPLICATION_OVERLAY 창에 FLAG_KEEP_SCREEN_ON을 달아 두면
-     * 삼성 원UI 6+(안드로이드 14)의 백그라운드 송출 중에도 시스템이 화면을 끄지 않는다.
+     * 2×2 크기·alpha 0.05(실제 픽셀 argb(13,0,0,0))의 TYPE_APPLICATION_OVERLAY 창에 FLAG_KEEP_SCREEN_ON을
+     * 달아 둔다. 완전 투명(alpha 0)이면 원UI 6+가 "안 보이는 창"으로 판단해 무시하므로 육안으론
+     * 보이지 않을 정도의 픽셀만 그린다. 접근성 서비스가 살아 있으면 TYPE_ACCESSIBILITY_OVERLAY를 먼저 쓴다.
      */
     private var keepScreenOverlay: View? = null
 
@@ -421,7 +422,9 @@ class ScreenShareService : Service(), RemoteServer.Listener {
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
             @Suppress("DEPRECATION")
             val lock = power.newWakeLock(
-                PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
                 "A90Remote:streaming"
             )
             lock.setReferenceCounted(false)
@@ -475,8 +478,16 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         if (keepScreenOverlay != null && !keepScreenOverlay!!.isAttachedToWindow) {
             keepScreenOverlay = null
         }
+        // 1순위: 접근성 서비스가 연결돼 있으면 TYPE_ACCESSIBILITY_OVERLAY (SYSTEM_ALERT_WINDOW 없이도 붙는 신뢰 창).
+        if (RemoteAccessibilityService.instance != null &&
+            RemoteAccessibilityService.attachKeepScreenOverlayViaAccessibility()
+        ) {
+            removeAppKeepScreenOverlay()
+            return
+        }
+        // 2순위(접근성 서비스가 없거나 실패): TYPE_APPLICATION_OVERLAY — 오버레이 권한이 있을 때만 붙는다.
         if (!canDrawOverlays()) {
-            removeKeepScreenOverlay()
+            removeAppKeepScreenOverlay()
             return
         }
         if (keepScreenOverlay == null) attachKeepScreenOverlay()
@@ -486,6 +497,10 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         try {
             val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val view = View(this)
+            // 완전 투명이면 WindowManager가 "안 보이는 창"으로 보고 FLAG_KEEP_SCREEN_ON을 무시하므로
+            // 육안으론 안 보이는 정도의 픽셀(argb(13,0,0,0))을 실제로 그린다.
+            view.setBackgroundColor(android.graphics.Color.argb(13, 0, 0, 0))
+            view.keepScreenOn = true
             val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             } else {
@@ -493,30 +508,30 @@ class ScreenShareService : Service(), RemoteServer.Listener {
                 WindowManager.LayoutParams.TYPE_PHONE
             }
             val params = WindowManager.LayoutParams(
-                1,
-                1,
+                2,
+                2,
                 type,
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = 0
                 y = 0
-                alpha = 0f
+                alpha = 0.05f
             }
             wm.addView(view, params)
             keepScreenOverlay = view
         } catch (t: Throwable) {
+            // 에러 UI(HostState.error)는 건드리지 않는다. 5초 주기로 ensureKeepScreenOverlay가 다시 시도한다.
             Log.w(TAG, "keep-screen overlay add failed", t)
             keepScreenOverlay = null
         }
     }
 
-    private fun removeKeepScreenOverlay() {
+    private fun removeAppKeepScreenOverlay() {
         val view = keepScreenOverlay
         keepScreenOverlay = null
         if (view == null) return
@@ -525,6 +540,14 @@ class ScreenShareService : Service(), RemoteServer.Listener {
             wm.removeViewImmediate(view)
         } catch (t: Throwable) {
             Log.w(TAG, "keep-screen overlay remove failed", t)
+        }
+    }
+
+    private fun removeKeepScreenOverlay() {
+        removeAppKeepScreenOverlay()
+        try {
+            RemoteAccessibilityService.detachKeepScreenOverlayViaAccessibility()
+        } catch (_: Throwable) {
         }
     }
 
