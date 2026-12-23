@@ -19,6 +19,7 @@ object HostPrefs {
     private const val KEY_SAVED_VOLUME = "saved_volume"
     private const val KEY_SAVED_BRIGHTNESS = "saved_brightness"
     private const val KEY_SAVED_BRIGHTNESS_MODE = "saved_brightness_mode"
+    private const val KEY_OVERLAY_HINT_SHOWN = "overlay_hint_shown"
 
     const val DEFAULT_PORT = 8765
     const val LONG_SIDE_720 = 1280
@@ -107,6 +108,14 @@ object HostPrefs {
 
     fun setSavedBrightnessMode(context: Context, mode: Int) {
         prefs(context).edit().putInt(KEY_SAVED_BRIGHTNESS_MODE, mode).apply()
+    }
+
+    /** '다른 앱 위에 표시'(화면 꺼짐 방지) 권한 안내를 이미 한 번 띄웠는지 */
+    fun isOverlayHintShown(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_OVERLAY_HINT_SHOWN, false)
+
+    fun setOverlayHintShown(context: Context, shown: Boolean) {
+        prefs(context).edit().putBoolean(KEY_OVERLAY_HINT_SHOWN, shown).apply()
     }
 
     // ------------------------------------------------------------ OCR 자동 클릭

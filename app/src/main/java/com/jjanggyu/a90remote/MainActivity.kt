@@ -2,17 +2,22 @@ package com.jjanggyu.a90remote
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.jjanggyu.a90remote.host.BrightnessGuard
+import com.jjanggyu.a90remote.host.HostPrefs
 import com.jjanggyu.a90remote.host.HostScreen
 import com.jjanggyu.a90remote.host.HostState
 import com.jjanggyu.a90remote.host.ScreenShareService
@@ -38,6 +43,15 @@ class MainActivity : AppCompatActivity() {
     private val notificationLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             // 알림을 거부해도 화면 공유 자체는 동작한다.
+        }
+
+    // ‘다른 앱 위에 표시’ 설정 화면에서 돌아오면 안내를 마치고 바로 화면 공유로 이어간다.
+    private val overlaySettingsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (!canDrawOverlays()) {
+                Toast.makeText(this, R.string.toast_overlay_not_granted, Toast.LENGTH_LONG).show()
+            }
+            launchCapture()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,7 +130,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun canDrawOverlays(): Boolean = try {
+        Settings.canDrawOverlays(this)
+    } catch (_: Throwable) {
+        false
+    }
+
     private fun requestScreenCapture() {
+        // S22 Ultra(원UI 6+·안드로이드 14)에서 송출 중 화면이 꺼지지 않게 하려면 오버레이 권한이 필요하다.
+        // 이 안내는 기기마다 한 번만 띄우고, 버튼이나 메뉴는 늘리지 않는다.
+        if (!canDrawOverlays() && !HostPrefs.isOverlayHintShown(this)) {
+            HostPrefs.setOverlayHintShown(this, true)
+            showOverlayPermissionDialog()
+            return
+        }
+        launchCapture()
+    }
+
+    private fun showOverlayPermissionDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.overlay_dialog_title)
+            .setMessage(R.string.overlay_dialog_message)
+            .setPositiveButton(R.string.overlay_dialog_positive) { _, _ -> openOverlaySettings() }
+            .setNegativeButton(R.string.overlay_dialog_negative) { _, _ -> launchCapture() }
+            .setOnCancelListener { launchCapture() }
+            .show()
+    }
+
+    private fun openOverlaySettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            overlaySettingsLauncher.launch(intent)
+        } catch (_: Throwable) {
+            Toast.makeText(this, R.string.toast_overlay_not_granted, Toast.LENGTH_LONG).show()
+            launchCapture()
+        }
+    }
+
+    private fun launchCapture() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED

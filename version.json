@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "3.5",
-  "notes": "• 바둑판 보기가 4열 고정 — 20대를 5줄로 한눈에\n• 4열에 맞춰 카드 여백·글씨·경고 표시를 줄여 이름(1번·2층1)과 ⚠️ 끊김이 잘리지 않게 정리",
+  "versionCode": 9,
+  "versionName": "3.6",
+  "notes": "• 갤럭시 S22 울트라 등 안드로이드 14에서 송출 중 화면이 자동으로 꺼지던 문제 수정 — 1×1 투명 유지 창(FLAG_KEEP_SCREEN_ON) + 절전 잠금 보강\n• 화면 공유를 처음 시작할 때 ‘다른 앱 위에 표시’ 권한을 한 번만 안내(허용하면 송출 중 화면이 꺼지지 않음)",
   "apkUrl": "https://raw.githubusercontent.com/jungho11111/a90-remote/main/A90Remote.apk"
 }

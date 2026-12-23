@@ -10,6 +10,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -17,7 +18,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.jjanggyu.a90remote.MainActivity
@@ -87,8 +92,18 @@ class ScreenShareService : Service(), RemoteServer.Listener {
     /** 화면이 꺼져 있으면 접속 순간 잠깐 켜서 화면이 실제로 흐르게 한다. */
     private var wakeLock: PowerManager.WakeLock? = null
 
-    /** 송출 중 화면 자동 꺼짐 방지용 WakeLock (S22 U 등 안드로이드 14+에서 화면 꺼짐 시 송출 중단 방지). */
+    /** 송출 중 화면 자동 꺼짐 방지용 보조 WakeLock (S22 U 등 안드로이드 14+에서 화면 꺼짐 시 송출 중단 방지). */
     private var streamingWakeLock: PowerManager.WakeLock? = null
+
+    /** 화면 유지의 보조: CPU가 잠들지 않게 */
+    private var streamingCpuWakeLock: PowerManager.WakeLock? = null
+
+    /**
+     * 화면 자동 꺼짐 방지의 1차 수단.
+     * 1×1 완전 투명한 TYPE_APPLICATION_OVERLAY 창에 FLAG_KEEP_SCREEN_ON을 달아 두면
+     * 삼성 원UI 6+(안드로이드 14)의 백그라운드 송출 중에도 시스템이 화면을 끄지 않는다.
+     */
+    private var keepScreenOverlay: View? = null
 
     private val fpsTicker = object : Runnable {
         override fun run() {
@@ -96,7 +111,11 @@ class ScreenShareService : Service(), RemoteServer.Listener {
             HostState.publish()
             guardTicks++
             // 밝기는 시스템이 이따금 되돌려 놓을 수 있어서 5초에 한 번 다시 맞춘다.
-            if (guardTicks % 5 == 0) BrightnessGuard.apply(this@ScreenShareService)
+            // 화면 유지 오버레이도 같이 확인해, 권한을 나중에 켜거나 시스템이 떼어 가면 다시 붙인다.
+            if (guardTicks % 5 == 0) {
+                BrightnessGuard.apply(this@ScreenShareService)
+                ensureKeepScreenOverlay()
+            }
             if (!destroying) mainHandler.postDelayed(this, 1000L)
         }
     }
@@ -394,6 +413,9 @@ class ScreenShareService : Service(), RemoteServer.Listener {
     }
 
     private fun acquireStreamingWakeLock() {
+        // 1차: 투명 오버레이 창(FLAG_KEEP_SCREEN_ON) — 오버레이 권한이 있을 때만 붙는다.
+        ensureKeepScreenOverlay()
+        // 2차 백업: 예전 방식 WakeLock. 오버레이 권한이 없는 기기(A90 등)에서도 기존처럼 동작한다.
         try {
             releaseStreamingWakeLock()
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -408,6 +430,18 @@ class ScreenShareService : Service(), RemoteServer.Listener {
         } catch (t: Throwable) {
             Log.w(TAG, "streaming wake lock failed", t)
         }
+        try {
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val cpuLock = power.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "A90Remote:streaming-cpu"
+            )
+            cpuLock.setReferenceCounted(false)
+            cpuLock.acquire()
+            streamingCpuWakeLock = cpuLock
+        } catch (t: Throwable) {
+            Log.w(TAG, "streaming cpu wake lock failed", t)
+        }
     }
 
     private fun releaseStreamingWakeLock() {
@@ -416,6 +450,81 @@ class ScreenShareService : Service(), RemoteServer.Listener {
             streamingWakeLock = null
             if (lock != null && lock.isHeld) lock.release()
         } catch (_: Throwable) {
+        }
+        try {
+            val lock = streamingCpuWakeLock
+            streamingCpuWakeLock = null
+            if (lock != null && lock.isHeld) lock.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun canDrawOverlays(): Boolean = try {
+        Settings.canDrawOverlays(this)
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** 오버레이 권한 상태에 맞춰 화면 유지 창을 붙이거나 뗀다. 여러 번 불러도 안전하다. */
+    private fun ensureKeepScreenOverlay() {
+        if (destroying) {
+            removeKeepScreenOverlay()
+            return
+        }
+        // 시스템이 창을 떼어 간 경우(권한 회수 등) 레퍼런스를 버리고 다시 시도한다.
+        if (keepScreenOverlay != null && !keepScreenOverlay!!.isAttachedToWindow) {
+            keepScreenOverlay = null
+        }
+        if (!canDrawOverlays()) {
+            removeKeepScreenOverlay()
+            return
+        }
+        if (keepScreenOverlay == null) attachKeepScreenOverlay()
+    }
+
+    private fun attachKeepScreenOverlay() {
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val view = View(this)
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                1,
+                1,
+                type,
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 0
+                y = 0
+                alpha = 0f
+            }
+            wm.addView(view, params)
+            keepScreenOverlay = view
+        } catch (t: Throwable) {
+            Log.w(TAG, "keep-screen overlay add failed", t)
+            keepScreenOverlay = null
+        }
+    }
+
+    private fun removeKeepScreenOverlay() {
+        val view = keepScreenOverlay
+        keepScreenOverlay = null
+        if (view == null) return
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            wm.removeViewImmediate(view)
+        } catch (t: Throwable) {
+            Log.w(TAG, "keep-screen overlay remove failed", t)
         }
     }
 
@@ -460,6 +569,7 @@ class ScreenShareService : Service(), RemoteServer.Listener {
      */
     private fun teardownSession() {
         releaseStreamingWakeLock()
+        removeKeepScreenOverlay()
         val screenCapture = capture
         capture = null
         screenCapture?.stop()

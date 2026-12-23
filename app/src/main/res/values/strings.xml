@@ -62,6 +62,11 @@
     <string name="toast_invalid_host">IP 주소를 넣어 주세요</string>
     <string name="toast_invalid_port">포트는 1~65535 사이여야 해요</string>
     <string name="toast_capture_denied">화면 공유 권한이 취소됐어요</string>
+    <string name="overlay_dialog_title">화면 자동 꺼짐 방지</string>
+    <string name="overlay_dialog_message">송출 중 화면이 꺼지지 않게 하려면 ‘다른 앱 위에 표시’ 권한이 필요해요.\n안드로이드 14(갤럭시 S22 등)에서는 이 권한이 없으면 화면이 꺼질 때 송출이 끊겨요.\n지금 켤까요?</string>
+    <string name="overlay_dialog_positive">권한 켜기</string>
+    <string name="overlay_dialog_negative">그냥 시작</string>
+    <string name="toast_overlay_not_granted">권한이 꺼져 있어 화면 자동 꺼짐 방지는 적용되지 않아요</string>
 
     <!-- 일괄 등록 / 복사 -->
     <string name="bulk_title">일괄 등록 / 복사</string>
